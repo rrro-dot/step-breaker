@@ -43,12 +43,29 @@ const SFX = {
   clang() { tone(1200, 'square', 0.11, 0.10, 720); tone(1800, 'triangle', 0.13, 0.09, 1200); },
   ko() { tone(135, 'triangle', 0.15, 0.16, 42); setTimeout(() => tone(720, 'square', 0.07, 0.08, 1140), 40); },
   hourglass() { tone(1046, 'triangle', 0.08, 0.08, 1318); setTimeout(() => tone(1568, 'triangle', 0.1, 0.08, 2093), 50); },
-  shield() { tone(980, 'square', 0.09, 0.10, 420); tone(1480, 'triangle', 0.13, 0.08, 880); },
+  shield() {
+    tone(1046, 'square', 0.08, 0.13, 523);
+    tone(1568, 'triangle', 0.11, 0.11, 880);
+    setTimeout(() => { tone(2200, 'sawtooth', 0.07, 0.10, 620); tone(1320, 'square', 0.08, 0.09, 340); }, 35);
+    setTimeout(() => tone(260, 'triangle', 0.14, 0.14, 95), 85);
+  },
   fever() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 'square', 0.07, 0.08), i * 40)); },
+  feverStep(c) {
+    const f = PENTA[Math.max(0, c - 1) % PENTA.length] * 1.5;
+    tone(f, 'square', 0.05, 0.065, f * 1.18);
+    tone(f * 2, 'triangle', 0.06, 0.045, f * 2.1);
+  },
+  feverHit(c) {
+    const f = PENTA[Math.max(0, c) % PENTA.length] * 1.5;
+    tone(f, 'square', 0.06, 0.11, f * 1.6);
+    tone(160, 'triangle', 0.07, 0.12, 65);
+    setTimeout(() => tone(f * 2, 'triangle', 0.08, 0.08, f * 2.25), 28);
+  },
   best() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 'square', 0.10, 0.08), i * 50)); },
   bossWarn() { [220, 165, 220, 165].forEach((f, i) => setTimeout(() => tone(f, 'sawtooth', 0.11, 0.10, f * 0.85), i * 140)); },
   parry() { tone(784, 'square', 0.08, 0.11, 1568); setTimeout(() => tone(1174, 'triangle', 0.10, 0.09, 1760), 35); },
   thunder() { tone(1500, 'sawtooth', 0.13, 0.11, 220); tone(110, 'triangle', 0.18, 0.14, 42); },
+  dashEnd() { tone(180, 'triangle', 0.11, 0.14, 58); setTimeout(() => tone(880, 'square', 0.07, 0.08, 1320), 25); },
   shieldWarn() { tone(920, 'square', 0.06, 0.07, 1380); setTimeout(() => tone(1380, 'square', 0.06, 0.07, 1100), 90); },
   bombThrow() { tone(360, 'triangle', 0.08, 0.07, 210); },
   bombKick() { tone(260, 'square', 0.07, 0.11, 520); tone(140, 'triangle', 0.08, 0.10, 70); },
