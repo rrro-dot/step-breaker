@@ -53,10 +53,15 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + Math.max(0, S.builds.lightning - 1) * 2; }
 
-// 보스 순환(25F마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 패턴 상수
+// 보스 순환(100F마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 패턴 상수
+// 이벤트 주기 (층) — 보스 100층마다, 일반 상점·갈림길은 보스 사이 중간에 배치
+const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F … (BOSS_CYCLE 순서대로)
+const SHOP_FIRST = 50, SHOP_INTERVAL = 100;   // 50·150·250F 안전 지대 상점 (보스 처치 시 보스 상점은 별도)
+const FORK_OFFSET = 25, FORK_INTERVAL = 50;   // 25·75·125F … 갈림길
+
 const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
 function getBossTypeForFloor(floor) {
-  const idx = Math.max(0, Math.floor(floor / 25) - 1) % BOSS_CYCLE.length;
+  const idx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1) % BOSS_CYCLE.length;
   return BOSS_CYCLE[idx];
 }
 
@@ -117,6 +122,11 @@ export {
   STEP_X,
   STEP_Y,
   balance,
+  BOSS_INTERVAL,
+  FORK_INTERVAL,
+  FORK_OFFSET,
+  SHOP_FIRST,
+  SHOP_INTERVAL,
   getBossTypeForFloor,
   getDrainPerSec,
   getGoldMult,
