@@ -1,10 +1,29 @@
 // balance.js — 이언 슈라이더 수식(D(n), R(c)), 스킬 풀, 지오메트리·타임스텝 상수
 import { S } from './game.js';
 
-// 계단 지오메트리 · 고정 타임스텝 · 붕괴 제한 시간
+// 계단 지오메트리 · 고정 타임스텝 · 붕괴 제한 시간 · 비피버 일반 타수
 const STEP_X = 36, STEP_Y = 24, STAIR_W = 44, STAIR_H = 14;
 const FIXED_DT = 1 / 60;
 const CRUMBLE_LIMIT = 0.8;
+const NORMAL_STAIR_HIT = 1;
+const LIGHTNING_COMBO_STEP = 20;
+
+const LIGHTNING_CFG = {
+  comboInterval: LIGHTNING_COMBO_STEP,
+  startHitStop: 0.08,
+  startFlashFrames: 1,
+  boltFrames: 14,
+  endHitStop: 0.05,
+  endGraceInput: 0.25,
+  endGraceTimer: 0.30,
+};
+
+const SHIELD_SAVE_CFG = {
+  hitStop: 0.08,
+  shake: 12,
+  breakFxDur: 0.75,
+  landingTimerGrace: 0.35,
+};
 
 // =====================================================================
 // 5. BALANCE & ROGUELIKE SKILLS
@@ -12,11 +31,10 @@ const CRUMBLE_LIMIT = 0.8;
 const balance = { D0: 11.0, base: 1.0045, R0: 4.2, Rmax: 9.0 };
 
 const SKILL_POOL = [
-  { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `10콤보마다 전방 ${4 + lv * 2}칸 연쇄 돌진 + 보스전 10타 낙뢰` },
+  { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `${LIGHTNING_COMBO_STEP}콤보마다 전방 ${4 + lv * 2}칸 연쇄 돌진 + 보스전 낙뢰` },
   { id: 'shield', icon: '🛡️', name: '수호 방패', desc: () => '방패 +2스택 (실수 방어 시 10칸 황금계단화 + 보스전 반격)' },
   { id: 'shockwave', icon: '💥', name: '충격파 정화', desc: (lv) => `7걸음마다 전방 붕괴 함정 정화 + 피버 충전 ${2 + lv}배` },
-  { id: 'steelBoots', icon: '👢', name: '강철 구두', desc: (lv) => `1-Hit 적 1타 원킬 돌파 + 보스전 데미지 +${(lv + 1) * 50}%` },
-  { id: 'bowlingKick', icon: '🎳', name: '볼링 킥', desc: (lv) => `날아간 적이 전방 ${3 + lv * 2}칸 안의 적과 붕괴 함정 연쇄 격파` },
+  { id: 'steelBoots', icon: '👢', name: '강철 구두', desc: (lv) => `1-Hit 적 격파 즉시 등반 + 보스전 데미지 +${(lv + 1) * 50}%` },
   { id: 'vampKick', icon: '🩸', name: '흡혈 발차기', desc: (lv) => `적 격파 시 시간/피버 +${14 + lv * 6}% + 보스전 시간 연장` },
 ];
 
@@ -91,6 +109,10 @@ export {
   CRUMBLE_LIMIT,
   FIXED_DT,
   IRON_GIANT_CFG,
+  LIGHTNING_CFG,
+  LIGHTNING_COMBO_STEP,
+  NORMAL_STAIR_HIT,
+  SHIELD_SAVE_CFG,
   SKILL_POOL,
   STEP_X,
   STEP_Y,

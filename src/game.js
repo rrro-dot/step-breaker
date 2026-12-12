@@ -1,6 +1,6 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
+import { CRUMBLE_LIMIT, FIXED_DT, LIGHTNING_CFG, LIGHTNING_COMBO_STEP, NORMAL_STAIR_HIT, SHIELD_SAVE_CFG, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStage, updateBossFight } from './boss.js';
@@ -53,8 +53,12 @@ S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
 S.flagPassed = false;
 S.gameOverLockout = 0;
 
-S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, bowlingKick: 0, vampKick: 0 };
+S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
 S.shieldStacks = 0;
+S.hadShield = false;
+S.shieldBreakTimer = 0;
+S.shieldBreakSlot = -1;
+S.shieldShards = [];
 S.shockwaveSteps = 0;
 S.forkRiskFloors = 0;
 S.forkSafeFloors = 0;
@@ -70,6 +74,8 @@ S.landingInputGrace = 0;
 S.landingTimerGrace = 0;
 S.showNextArrowHighlight = false;
 S.autoMove = { remaining: 0, interval: 0.055, timer: 0, stepIdx: 0 };
+S.lightningFlashFrames = 0;
+S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] };
 S.afterimages = [];
 S.borderFlash = { color: PAL.cyanMid, timer: 0, max: 0.3 };
 S.banner = { text: '', sub: '', bg: PAL.cyanMid, fg: PAL.void, timer: 0 };
@@ -172,8 +178,10 @@ function startGame() {
   S.feverTimer = 0;
   S.hasStartedClimbing = false;
 
-  S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, bowlingKick: 0, vampKick: 0 };
+  S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
   S.shieldStacks = S.selectedTrait === 'guardian' ? 2 : 0;
+  S.hadShield = S.shieldStacks > 0;
+  S.shieldBreakTimer = 0; S.shieldBreakSlot = -1; S.shieldShards = [];
   S.shockwaveSteps = 0;
   S.forkRiskFloors = 0; S.forkSafeFloors = 0;
   S.nextShopFloor = 30; S.nextBossFloor = 25; S.nextHourglassFloor = 22;
@@ -183,7 +191,7 @@ function startGame() {
   S.flagPassed = false;
   S.gameOverLockout = 0;
   S.crumbleTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
-  S.autoMove.remaining = 0; S.afterimages = [];
+  S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
   PixelFX.clear();
 
@@ -217,24 +225,6 @@ function grantEnemyKORewards(kind, x, y, dx, wasHeavy) {
   PixelFX.flyEnemy(x, y, dx, kind);
   PixelFX.burst(x, y - 14, 14, [PAL.white, PAL.goldHi, PAL.flameMid], -2.2);
   PixelFX.text(x, y - 36, wasHeavy ? `⏳ +${tBonus}% TIME!` : `+${gGain}G`, wasHeavy ? PAL.cyanMid : PAL.goldHi, wasHeavy);
-
-  // Bowling Kick Synergy
-  if (S.builds.bowlingKick > 0) {
-    const range = 3 + (S.builds.bowlingKick - 1) * 2;
-    let chained = 0;
-    for (let i = S.floor + 2; i <= S.floor + 1 + range; i++) {
-      const st = S.stairs[i];
-      if (!st) break;
-      if (st.enemy && st.enemy.hp > 0) {
-        const ck = st.enemy.kind;
-        st.enemy = null; S.kickKOs++; chained++;
-        PixelFX.flyEnemy(st.x, st.y, dx, ck);
-        PixelFX.impact(st.x, st.y - 12);
-      }
-      if (st.type === 'crumble') { st.type = 'gold'; chained++; }
-    }
-    if (chained > 0) PixelFX.text(x, y - 54, `🎳 볼링 ${chained}연쇄!`, PAL.cyanMid, true);
-  }
 }
 
 function performRaymanAttack(targetStair, dx) {
@@ -244,9 +234,9 @@ function performRaymanAttack(targetStair, dx) {
   S.cam.punchX = dx * 4; S.cam.punchY = -2; S.cam.shake = 5;
   S.player.lungeX = dx * 6;
 
-  // 2-Hit Armored 1st Hit -> Flying Punch + Armor Shatter
-  if (e.hp >= 2) {
-    e.hp--;
+  // 비피버 일반 타격: 공격력 스킬과 무관하게 항상 1HIT씩만 정상 차감 (1타 격파는 피버 한정)
+  e.hp -= NORMAL_STAIR_HIT;
+  if (e.hp > 0) {
     e.whiteFlash = 4; e.hurtTimer = 14; e.recoilX = dx * 6;
     S.player.animState = 'PUNCH'; S.player.animTimer = 8;
     SFX.clang();
@@ -271,7 +261,7 @@ function performRaymanAttack(targetStair, dx) {
   PixelFX.text(targetStair.x, targetStair.y - 34, wasHeavy ? 'KO!!' : (kind === 'crate' ? 'CRACK!' : 'POW!'), PAL.goldHi, true);
   grantEnemyKORewards(kind, targetStair.x, targetStair.y, dx, wasHeavy);
 
-  // Steel Boots: 1-Hit instant climb!
+  // Steel Boots: 1-Hit 적(maxHp===1) 격파 시 즉시 등반 (2-Hit 적 타수는 유지)
   if (S.builds.steelBoots > 0 && !wasHeavy) {
     advanceOneStep(targetStair, false);
   }
@@ -281,11 +271,42 @@ function performRaymanAttack(targetStair, dx) {
 // =====================================================================
 // 10. CORE CLIMBING & FEVER MELT
 // =====================================================================
+function restoreUnreachedMeltedEnemies() {
+  for (let i = S.floor + 1; i < S.stairs.length; i++) {
+    const e = S.stairs[i].enemy;
+    if (e && e.meltedByFever) {
+      e.hp = e.maxHp;
+      e.meltedByFever = false;
+    }
+  }
+}
+
+function spawnShieldShatter(cx, cy) {
+  for (let i = 0; i < 10; i++) {
+    const ang = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.35;
+    const spd = 2.4 + Math.random() * 2.8;
+    S.shieldShards.push({
+      x: cx, y: cy,
+      vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.6,
+      rot: i % 4, life: 28 + Math.floor(Math.random() * 10),
+      col: i % 2 === 0 ? PAL.cyanMid : PAL.white,
+    });
+  }
+  PixelFX.burst(cx, cy, 20, [PAL.white, PAL.cyanMid, PAL.stairTop], -2.0);
+  PixelFX.ring(cx, cy, 68, [PAL.white, PAL.cyanMid]);
+}
+
+function notifyShieldBroken(cx, cy) {
+  S.shieldBreakSlot = S.shieldStacks;
+  S.shieldBreakTimer = SHIELD_SAVE_CFG.breakFxDur;
+  if (typeof cx === 'number' && typeof cy === 'number') spawnShieldShatter(cx, cy);
+}
+
 function activateFever() {
   S.feverGauge = 0;
   S.feverTimer = 4.5;
   S.timeGauge = Math.min(100, S.timeGauge + 10);
-  S.cam.shake = 6;
+  S.cam.shake = 8;
   SFX.fever();
   let melted = 0;
   for (let i = S.floor + 1; i < S.stairs.length; i++) {
@@ -295,27 +316,29 @@ function activateFever() {
     }
   }
   PixelFX.ring(S.player.x, S.player.y - 14, 150, [PAL.flameMid, PAL.goldHi]);
-  showBanner('🔥 FEVER! +10% & TIME FREEZE', melted > 0 ? `전방 중갑 ${melted}마리 1-HIT 용해!` : '피버 중 모든 적 1타 돌파!', PAL.flameMid, PAL.white, 1.5);
+  PixelFX.burst(S.player.x, S.player.y - 14, 22, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.trapMid], -2.2);
+  showBanner('🔥 FEVER!! +10% & TIME FREEZE', melted > 0 ? `전방 중갑 ${melted}마리 1-HIT 용해!` : '피버 중 모든 적 1타 돌파!', PAL.flameMid, PAL.white, 1.5);
 }
 
 function triggerShieldSave(fromCrumble) {
   S.shieldStacks--;
-  S.hitStopTimer = 0.14;
-  S.landingTimerGrace = 0.35;
+  notifyShieldBroken(S.player.x, S.player.y - 16);
+  S.hitStopTimer = SHIELD_SAVE_CFG.hitStop;
+  S.landingTimerGrace = SHIELD_SAVE_CFG.landingTimerGrace;
   S.showNextArrowHighlight = true;
   S.player.hitFlash = 10;
-  S.cam.shake = 6;
+  S.cam.shake = SHIELD_SAVE_CFG.shake;
   SFX.shield();
-  flashBorder(PAL.cyanMid, 0.35);
-  PixelFX.ring(S.player.x, S.player.y - 16, 52, [PAL.white, PAL.cyanMid]);
-  let sub = fromCrumble ? '붕괴 계단 방어!' : '현재 계단 유지 · 다음 화살표 확인!';
+  flashBorder(PAL.cyanMid, 0.38);
+  PixelFX.text(S.player.x, S.player.y - 44, 'SHIELD SAVED!', PAL.cyanMid, true);
+  let sub = fromCrumble ? '붕괴 계단 방어!' : '실수 1회 방어 · 다음 화살표 확인!';
   if (S.builds.shieldUpgrade > 0) {
     for (let i = S.floor + 1; i <= S.floor + 10; i++) {
       if (S.stairs[i] && S.stairs[i].type !== 'fork') S.stairs[i].type = 'gold';
     }
     sub = '✨ 전방 10칸 황금 계단화!';
   }
-  showBanner(`🛡️ 방패 발동! (남은 방패: ${S.shieldStacks})`, sub, PAL.cyanMid, PAL.void, 1.2);
+  showBanner('🛡️ SHIELD SAVED!', `남은 방패: ${S.shieldStacks} · ${sub}`, PAL.cyanMid, PAL.void, 1.35);
   updatePanel();
 }
 
@@ -369,8 +392,9 @@ function handleStepInput(dx) {
       flashBorder(PAL.flameMid, 0.22);
       showBanner('🔥 피버 자동보정!', '오입력 자동 돌파', PAL.flameMid, PAL.white, 0.75);
       if (nextStair.enemy && nextStair.enemy.hp > 0) {
+        const wasHeavy = nextStair.enemy.maxHp >= 2;
         const k = nextStair.enemy.kind; nextStair.enemy = null;
-        SFX.ko(); grantEnemyKORewards(k, nextStair.x, nextStair.y, neededDir, false);
+        SFX.feverHit(S.combo); grantEnemyKORewards(k, nextStair.x, nextStair.y, neededDir, wasHeavy);
       }
       advanceOneStep(nextStair, false);
       return;
@@ -390,10 +414,12 @@ function handleStepInput(dx) {
   // Correct Direction -> Enemy Check
   if (nextStair.enemy && nextStair.enemy.hp > 0) {
     if (S.feverTimer > 0) {
+      const wasHeavy = nextStair.enemy.maxHp >= 2;
       const k = nextStair.enemy.kind; nextStair.enemy = null;
       S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 7;
-      SFX.ko(); PixelFX.smear(S.player.x + dx * 12, S.player.y - 16, dx, true);
-      grantEnemyKORewards(k, nextStair.x, nextStair.y, dx, false);
+      SFX.feverHit(S.combo); PixelFX.smear(S.player.x + dx * 12, S.player.y - 16, dx, true);
+      PixelFX.impact(nextStair.x, nextStair.y - 12);
+      grantEnemyKORewards(k, nextStair.x, nextStair.y, dx, wasHeavy);
       advanceOneStep(nextStair, false);
       return;
     }
@@ -413,6 +439,12 @@ function handleStepInput(dx) {
 }
 
 function advanceOneStep(stair, isFork) {
+  const prevX = S.player.x, prevY = S.player.y;
+  if (S.feverTimer > 0) {
+    S.afterimages.push({ x: prevX, y: prevY, life: 12, kind: 'fever' });
+    PixelFX.burst(prevX, prevY - 12, 4, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.trapMid], -1.2);
+  }
+
   S.floor = stair.index;
   S.player.x = stair.x; S.player.y = stair.y;
   S.player.stepParity = 1 - S.player.stepParity;
@@ -440,7 +472,8 @@ function advanceOneStep(stair, isFork) {
     } else {
       S.gold += Math.round(1 * getGoldMult());
     }
-    SFX.step(S.combo);
+    if (S.feverTimer > 0) SFX.feverStep(S.combo);
+    else SFX.step(S.combo);
   }
   S.timeGauge = Math.min(100, S.timeGauge + rec);
 
@@ -468,12 +501,26 @@ function advanceOneStep(stair, isFork) {
     PixelFX.ring(S.player.x, S.player.y - 12, 60, [PAL.cyanMid, PAL.white]);
   }
 
-  // Lightning Dash (every 10 combo)
-  if (S.builds.lightning > 0 && S.combo > 0 && S.combo % 10 === 0) {
+  // Lightning Dash (every LIGHTNING_COMBO_STEP = 20 combo)
+  if (S.builds.lightning > 0 && S.combo > 0 && S.combo % LIGHTNING_COMBO_STEP === 0) {
     S.state = 'AUTO_MOVE';
     S.autoMove.remaining = getWarpSteps();
-    S.autoMove.timer = 0.01; S.autoMove.stepIdx = 0;
-    PixelFX.text(S.player.x, S.player.y - 40, '⚡ 번개 돌진!', PAL.cyanMid, true);
+    S.autoMove.timer = 0.02; S.autoMove.stepIdx = 0;
+    S.hitStopTimer = LIGHTNING_CFG.startHitStop;
+    S.lightningFlashFrames = LIGHTNING_CFG.startFlashFrames;
+    S.lightningBolt = {
+      timer: LIGHTNING_CFG.boltFrames,
+      x: S.player.x,
+      y: S.player.y - 14,
+      offsets: [-18, 16, -14, 18, -10, 12, -6, 0],
+    };
+    S.cam.shake = 10;
+    SFX.thunder();
+    flashBorder(PAL.goldHi, 0.30);
+    PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
+    PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
+    PixelFX.text(S.player.x, S.player.y - 44, '⚡ THUNDER DASH!', PAL.goldHi, true);
+    showBanner('⚡ THUNDER DASH!', `전방 ${S.autoMove.remaining}칸 연쇄 번개 돌진!`, PAL.goldHi, PAL.void, 0.95);
     ensureStairs(); updatePanel(); return;
   }
 
@@ -546,7 +593,7 @@ function openShop() {
 
 function pickSkill(id) {
   if (S.state !== 'SHOP') return;
-  if (id === 'shield') { S.shieldStacks += 2; S.builds.shieldUpgrade++; }
+  if (id === 'shield') { S.shieldStacks += 2; S.builds.shieldUpgrade++; S.hadShield = true; }
   else S.builds[id]++;
   S.timeGauge = Math.min(100, S.timeGauge + 25);
   shopOverlay.classList.add('hidden');
@@ -578,7 +625,16 @@ function updateFixed(dt) {
   if (S.gameOverLockout > 0) S.gameOverLockout = Math.max(0, S.gameOverLockout - dt);
   if (S.borderFlash.timer > 0) S.borderFlash.timer = Math.max(0, S.borderFlash.timer - dt);
   if (S.banner.timer > 0) S.banner.timer = Math.max(0, S.banner.timer - dt);
+  if (S.shieldBreakTimer > 0) S.shieldBreakTimer = Math.max(0, S.shieldBreakTimer - dt);
   if (S.hitStopTimer > 0) { S.hitStopTimer = Math.max(0, S.hitStopTimer - dt); return; }
+  if (S.lightningBolt.timer > 0) S.lightningBolt.timer--;
+
+  for (let i = S.shieldShards.length - 1; i >= 0; i--) {
+    const sh = S.shieldShards[i];
+    sh.x += sh.vx; sh.y += sh.vy; sh.vy += 0.22;
+    if (sh.life % 4 === 0) sh.rot = (sh.rot + 1) % 4;
+    if (--sh.life <= 0) S.shieldShards.splice(i, 1);
+  }
 
   if (S.state === 'BOSS_INTRO') {
     boss.introTimer -= dt;
@@ -607,17 +663,31 @@ function updateFixed(dt) {
       if (target) {
         if (target.type === 'fork') { target.chosen = 'risk'; reanchorAfterFork(target.index, target.rightX); }
         if (target.enemy && target.enemy.hp > 0) {
+          const wasHeavy = target.enemy.maxHp >= 2;
           const k = target.enemy.kind; target.enemy = null;
-          grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, false);
+          grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
         }
-        S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10 });
+        S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
         SFX.step(S.combo + S.autoMove.stepIdx);
         S.autoMove.stepIdx++; S.autoMove.remaining--;
       } else S.autoMove.remaining = 0;
 
       if (S.autoMove.remaining <= 0) {
-        S.state = 'PLAYING'; S.landingInputGrace = 0.25; S.landingTimerGrace = 0.30; S.showNextArrowHighlight = true;
+        S.state = 'PLAYING';
+        S.landingInputGrace = LIGHTNING_CFG.endGraceInput;
+        S.landingTimerGrace = LIGHTNING_CFG.endGraceTimer;
+        S.showNextArrowHighlight = true;
+        S.hitStopTimer = LIGHTNING_CFG.endHitStop;
+        S.cam.shake = 7;
+        SFX.dashEnd();
+        flashBorder(PAL.cyanMid, 0.22);
+        PixelFX.ring(S.player.x, S.player.y - 8, 72, [PAL.white, PAL.cyanMid]);
+        PixelFX.ring(S.player.x, S.player.y - 8, 44, [PAL.goldHi, PAL.cyanMid]);
+        PixelFX.burst(S.player.x, S.player.y - 6, 16, [PAL.white, PAL.cyanMid, PAL.goldHi], -1.8);
+        PixelFX.text(S.player.x, S.player.y - 46, '⚡ DASH END', PAL.goldHi, true);
+        showBanner('⚡ DASH END!', '다음 방향 화살표 확인 (0.25s 착지 보호)', PAL.cyanMid, PAL.void, 0.75);
+
         if (S.floor >= S.nextBossFloor) {
           const bt = getBossTypeForFloor(S.nextBossFloor);
           S.nextBossFloor += 25; startBossStage(bt);
@@ -643,7 +713,10 @@ function updateFixed(dt) {
         }
       }
     }
-    if (S.feverTimer > 0) S.feverTimer = Math.max(0, S.feverTimer - dt);
+    if (S.feverTimer > 0) {
+      S.feverTimer = Math.max(0, S.feverTimer - dt);
+      if (S.feverTimer === 0) restoreUnreachedMeltedEnemies();
+    }
   } else {
     return;
   }
@@ -670,25 +743,173 @@ function updateFixed(dt) {
   PixelFX.update();
 }
 
+// =====================================================================
+// 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (20-COLOR PAL)
+// =====================================================================
+function drawFeverBackdrop() {
+  // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)
+  rect(0, 0, W, H, PAL.void);
+  rect(0, H - 240, W, 140, PAL.trapBot);
+  const farX = Math.floor(-S.cam.x * 0.14);
+  for (let i = -2; i < 6; i++) {
+    const bx = ((i * 108 + farX) % (W + 216)) - 76;
+    rect(bx, H - 150, 72, 150, PAL.woodDark);
+  }
+  const lineCols = [PAL.flameMid, PAL.goldMid, PAL.trapMid];
+  const speedXs = [14, 30, 48, 66, 84, W - 86, W - 68, W - 50, W - 32, W - 16];
+  for (let i = 0; i < speedXs.length; i++) {
+    const sy = ((i * 97 + S.tickCount * 14) % (H + 96)) - 64;
+    const sh = 28 + (i % 3) * 12;
+    rect(speedXs[i], sy, 2, sh, lineCols[(i + (S.tickCount >> 2)) % lineCols.length]);
+  }
+}
+
+function drawFeverFrame() {
+  if (S.feverTimer <= 0) return;
+  const cols = [PAL.goldHi, PAL.goldMid, PAL.flameMid, PAL.trapMid];
+  const outer = cols[(S.tickCount >> 2) % cols.length];
+  const inner = (S.tickCount >> 2) % 2 === 0 ? PAL.goldHi : PAL.white;
+  // 굵은 6px 외곽 + 2px 밝은 내곽 픽셀 점멸 프레임
+  rect(0, 0, W, 6, outer); rect(0, H - 6, W, 6, outer);
+  rect(0, 0, 6, H, outer); rect(W - 6, 0, 6, H, outer);
+  rect(6, 6, W - 12, 2, inner); rect(6, H - 8, W - 12, 2, inner);
+  rect(6, 6, 2, H - 12, inner); rect(W - 8, 6, 2, H - 12, inner);
+  // 4개 모서리 픽셀 코너 블록
+  rect(0, 0, 12, 12, inner); rect(W - 12, 0, 12, 12, inner);
+  rect(0, H - 12, 12, 12, inner); rect(W - 12, H - 12, 12, 12, inner);
+}
+
+function drawFeverBanner() {
+  if (S.feverTimer <= 0) return;
+  const pulse = S.tickCount % 12 < 6;
+  const bw = pulse ? 236 : 224;
+  const bx = Math.round((W - bw) / 2);
+  const by = 92;
+  rect(bx - 3, by - 3, bw + 6, 30, PAL.void);
+  rect(bx, by, bw, 24, pulse ? PAL.flameMid : PAL.trapMid);
+  rect(bx + 2, by + 2, bw - 4, 2, pulse ? PAL.white : PAL.goldHi);
+  rect(bx + 2, by + 20, bw - 4, 2, PAL.goldMid);
+  ctx.font = "900 13px 'Galmuri11', monospace";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.void;
+  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + 18);
+  ctx.fillStyle = pulse ? PAL.white : PAL.goldHi;
+  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2, by + 17);
+}
+
+function drawShieldShards(ox, oy) {
+  S.shieldShards.forEach((sh) => {
+    const sx = Math.round(ox + sh.x), sy = Math.round(oy + sh.y);
+    const w = sh.rot % 2 === 0 ? 10 : 6;
+    const h = sh.rot % 2 === 0 ? 6 : 10;
+    rect(sx - w / 2 - 1, sy - h / 2 - 1, w + 2, h + 2, PAL.void);
+    rect(sx - w / 2, sy - h / 2, w, h, sh.col);
+    rect(sx - 1, sy - 1, 2, 2, PAL.white);
+  });
+}
+
+function drawLightningBolt(ox, oy) {
+  if (S.lightningBolt.timer <= 0) return;
+  const tx = Math.round(ox + S.lightningBolt.x);
+  const ty = Math.round(oy + S.lightningBolt.y);
+  const segs = S.lightningBolt.offsets;
+  const topY = 62;
+  const stepY = (ty - topY) / segs.length;
+  const flash = S.tickCount % 4 < 2;
+  const midCol = flash ? PAL.goldHi : PAL.cyanMid;
+  let prevX = tx + segs[0];
+  let prevY = topY;
+  for (let i = 0; i < segs.length; i++) {
+    const nx = tx + segs[i];
+    const ny = Math.round(topY + (i + 1) * stepY);
+    const minX = Math.min(prevX, nx);
+    const spanX = Math.abs(nx - prevX) + 10;
+    // 수평 꺾임 연결 + 수직 굵은 지그재그 본체
+    rect(minX - 6, prevY - 5, spanX + 2, 10, PAL.void);
+    rect(minX - 4, prevY - 3, spanX - 2, 6, midCol);
+    rect(minX - 2, prevY - 1, spanX - 6, 2, PAL.white);
+    const segH = Math.max(4, ny - prevY + 4);
+    rect(nx - 6, prevY, 12, segH, PAL.void);
+    rect(nx - 4, prevY, 8, segH, midCol);
+    rect(nx - 2, prevY, 4, segH, PAL.white);
+    prevX = nx; prevY = ny;
+  }
+}
+
+function drawShieldHUD() {
+  const baseY = 66;
+  const intact = Math.min(S.shieldStacks, 8);
+  for (let i = 0; i < intact; i++) {
+    const ix = 12 + i * 16;
+    rect(ix, baseY, 12, 11, PAL.void);
+    rect(ix + 2, baseY + 11, 8, 3, PAL.void);
+    rect(ix + 1, baseY + 1, 10, 9, PAL.cyanMid);
+    rect(ix + 3, baseY + 10, 6, 3, PAL.cyanMid);
+    rect(ix + 2, baseY + 2, 4, 3, PAL.white);
+  }
+  // 방금 깨진 방패 슬롯 파쇄 애니메이션
+  if (S.shieldBreakTimer > 0 && S.shieldBreakSlot >= 0 && S.shieldBreakSlot < 8) {
+    const prog = 1 - S.shieldBreakTimer / SHIELD_SAVE_CFG.breakFxDur;
+    const split = Math.round(prog * 7);
+    const ix = 12 + S.shieldBreakSlot * 16;
+    const col = S.tickCount % 4 < 2 ? PAL.white : (prog < 0.45 ? PAL.cyanMid : PAL.trapMid);
+    rect(ix - split, baseY + Math.round(prog * 3), 5, 10, PAL.void);
+    rect(ix + 1 - split, baseY + 1 + Math.round(prog * 3), 4, 8, col);
+    rect(ix + 7 + split, baseY + Math.round(prog * 4), 5, 10, PAL.void);
+    rect(ix + 7 + split, baseY + 1 + Math.round(prog * 4), 4, 8, col);
+  }
+  // 방패 소진 즉시 표시
+  if (S.shieldStacks === 0 && (S.hadShield || S.shieldBreakTimer > 0)) {
+    const breaking = S.shieldBreakTimer > 0;
+    const blink = S.tickCount % 8 < 4;
+    const bx = breaking ? 34 : 12;
+    rect(bx, baseY, 64, 14, PAL.void);
+    rect(bx + 1, baseY + 1, 62, 12, breaking ? (blink ? PAL.trapMid : PAL.flameMid) : PAL.bgDark);
+    ctx.font = "bold 9px 'Galmuri7', monospace";
+    ctx.textAlign = 'left';
+    ctx.fillStyle = breaking ? PAL.white : PAL.stairMid;
+    ctx.fillText(breaking ? '🛡️0 소진!' : '🛡️0 소진', bx + 5, baseY + 10);
+  }
+}
+
 function render() {
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
-  drawBackground();
+  if (S.feverTimer > 0) drawFeverBackdrop();
+  else drawBackground();
+
   const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(H * 0.68 - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
-  const isTele = S.builds.lightning > 0 && S.state === 'PLAYING' && (S.combo % 10 === 9);
+  const isTele = S.builds.lightning > 0 && S.state === 'PLAYING' && (S.combo % LIGHTNING_COMBO_STEP === LIGHTNING_COMBO_STEP - 1);
   const wSteps = S.builds.lightning > 0 ? getWarpSteps() : 0;
   for (let i = Math.max(0, S.floor - 10); i <= Math.min(S.stairs.length - 1, S.floor + 22); i++) {
     drawStair(S.stairs[i], ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
   }
-  S.afterimages.forEach((img) => rect(ox + img.x - 8, oy + img.y - 30, 16, 28, PAL.goldMid));
+  S.afterimages.forEach((img) => {
+    const ax = ox + img.x, ay = oy + img.y;
+    if (img.kind === 'fever') {
+      // 픽셀 불꽃 잔상 (팔레트 단계 교체, 알파 금지)
+      const outer = img.life > 8 ? PAL.flameMid : PAL.trapMid;
+      const core = img.life > 8 ? PAL.goldHi : (img.life > 4 ? PAL.flameHi : PAL.flameMid);
+      const h = img.life > 4 ? 28 : 18;
+      rect(ax - 9, ay - h - 2, 18, h, outer);
+      rect(ax - 5, ay - h + 4, 10, Math.max(6, h - 8), core);
+      rect(ax - 3, ay - h - 6, 6, 4, PAL.goldHi);
+    } else {
+      const col = img.life > 5 ? PAL.cyanMid : PAL.goldMid;
+      rect(ax - 8, ay - 30, 16, 28, col);
+      rect(ax - 4, ay - 26, 8, 20, PAL.white);
+    }
+  });
   drawRaymanHero(ox + S.player.x, oy + S.player.y);
+  drawLightningBolt(ox, oy);
+  drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
 
   // HUD
-  rect(0, 0, W, 60, PAL.void); rect(0, 60, W, 2, PAL.bgLight);
+  rect(0, 0, W, 60, PAL.void); rect(0, 60, W, 2, S.feverTimer > 0 ? PAL.goldMid : PAL.bgLight);
   rect(12, 10, W - 24, 14, PAL.bgDark);
   rect(12, 10, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), 14, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
   if (S.feverTimer > 0) {
@@ -696,7 +917,7 @@ function render() {
     ctx.fillText('🔥 TIME FREEZE', W / 2, 21);
   }
   rect(12, 28, W - 24, 6, PAL.bgDark);
-  rect(12, 28, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / 4.5 : S.feverGauge / 100) * (W - 24)), 6, PAL.cyanMid);
+  rect(12, 28, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / 4.5 : S.feverGauge / 100) * (W - 24)), 6, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
 
   ctx.font = "bold 13px 'Galmuri11', monospace"; ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
   ctx.fillText(`${S.floor}F`, 12, 51);
@@ -704,10 +925,17 @@ function render() {
   ctx.textAlign = 'center'; ctx.fillStyle = PAL.stairTop; ctx.fillText(`${S.combo} COMBO`, W / 2 + 10, 51);
   ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, 51);
 
-  for (let i = 0; i < Math.min(S.shieldStacks, 8); i++) {
-    rect(12 + i * 14, 68, 10, 10, PAL.cyanMid);
-  }
+  drawShieldHUD();
+  drawFeverBanner();
   drawBannerAndBorder();
+  drawFeverFrame();
+
+  // 번개 돌진 시작 1프레임 번개 플래시 (PAL 밝은 노랑/흰색, 정확히 1프레임)
+  if (S.lightningFlashFrames > 0) {
+    rect(0, 0, W, H, PAL.goldHi);
+    rect(24, 0, W - 48, H, PAL.white);
+    S.lightningFlashFrames--;
+  }
 }
 
 // =====================================================================
@@ -828,4 +1056,19 @@ S.cam.y = S.player.y;
 updatePanel();
 requestAnimationFrame(loop);
 
-export { flashBorder, gameOverOverlay, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel };
+export {
+  drawFeverFrame,
+  drawShieldShards,
+  flashBorder,
+  gameOverOverlay,
+  handleStepInput,
+  notifyShieldBroken,
+  openShop,
+  render,
+  shopOverlay,
+  showBanner,
+  startGame,
+  startOverlay,
+  updateFixed,
+  updatePanel,
+};
