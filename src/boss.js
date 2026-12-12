@@ -1,6 +1,6 @@
 // boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { getGoldMult } from './balance.js';
+import { BOSS_INTERVAL, getGoldMult } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
 import { S, flashBorder, gameOverOverlay, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel } from './game.js';
@@ -24,7 +24,7 @@ function startBossStage(bossType) {
   shopOverlay.classList.add('hidden');
   gameOverOverlay.classList.add('hidden');
 
-  const tier = Math.max(1, Math.floor(S.floor / 25) + 1);
+  const tier = Math.max(1, Math.floor(S.floor / BOSS_INTERVAL)); // n번째 보스 = n단계 (테스트 버튼은 1단계)
   const isGiant = bossType === 'iron_giant';
 
   boss.type = bossType;
@@ -150,7 +150,7 @@ function finishBossStage(result) {
 }
 
 function exitBossToStairs() {
-  while (S.nextBossFloor <= S.floor) S.nextBossFloor += 25;
+  while (S.nextBossFloor <= S.floor) S.nextBossFloor += BOSS_INTERVAL;
   PixelFX.clear();
   S.landingInputGrace = 0.5; S.landingTimerGrace = 0.5; S.showNextArrowHighlight = true;
   if (boss.outroResult === 'WIN') {

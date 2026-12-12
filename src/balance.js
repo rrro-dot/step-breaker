@@ -1,6 +1,16 @@
 // balance.js — 이언 슈라이더 수식(D(n), R(c)), 스킬 풀, 지오메트리·타임스텝 상수
 import { S } from './game.js';
 
+// 이벤트 주기 (층) — 보스 100층마다, 일반 상점·갈림길은 보스 사이 중간에 배치
+const BOSS_INTERVAL = 100;            // 100F 철갑 거인 → 200F 슬라임 킹 → 300F 거인 …
+const SHOP_FIRST = 50, SHOP_INTERVAL = 100;   // 50·150·250F 안전 지대 상점 (보스 처치 시 보스 상점은 별도)
+const FORK_OFFSET = 25, FORK_INTERVAL = 50;   // 25·75·125F … 갈림길
+
+// n번째 보스 층 기준: 홀수 번째 철갑 거인, 짝수 번째 슬라임 킹
+function getBossTypeAt(bossFloor) {
+  return (Math.round(bossFloor / BOSS_INTERVAL) % 2 === 0) ? 'slime_king' : 'iron_giant';
+}
+
 // 계단 지오메트리 · 고정 타임스텝 · 붕괴 제한 시간
 const STEP_X = 36, STEP_Y = 24, STAIR_W = 44, STAIR_H = 14;
 const FIXED_DT = 1 / 60;
@@ -35,4 +45,4 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + Math.max(0, S.builds.lightning - 1) * 2; }
 
-export { CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps };
+export { BOSS_INTERVAL, FORK_INTERVAL, FORK_OFFSET, SHOP_FIRST, SHOP_INTERVAL, getBossTypeAt, CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps };
