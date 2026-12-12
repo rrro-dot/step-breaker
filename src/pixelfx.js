@@ -1,0 +1,343 @@
+// pixelfx.js — 프로시저럴 이펙트 + 배경·계단·레이맨 히어로·적 렌더러
+import { H, PAL, W, ctx, rect } from './palette.js';
+import { S } from './game.js';
+
+// =====================================================================
+// 4. PROCEDURAL PIXELFX SYSTEM (ZERO EXTERNAL ASSETS)
+// =====================================================================
+const PixelFX = {
+  particles: [],
+  rings: [],
+  smears: [],
+  impacts: [],
+  texts: [],
+  projectiles: [],
+
+  clear() {
+    this.particles.length = 0;
+    this.rings.length = 0;
+    this.smears.length = 0;
+    this.impacts.length = 0;
+    this.texts.length = 0;
+    this.projectiles.length = 0;
+  },
+  burst(x, y, count, colors, upBias = -1.6) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.2 + Math.random() * 3.4;
+      this.particles.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd + upBias,
+        size: Math.random() < 0.5 ? 4 : 3, life: 16 + Math.floor(Math.random() * 14),
+        maxLife: 30, colors,
+      });
+    }
+  },
+  ring(x, y, maxR, colors) {
+    this.rings.push({ x, y, r: 8, maxR, colors, life: 16, maxLife: 16 });
+  },
+  smear(x, y, dir, isKick) {
+    this.smears.push({ x, y, dir, isKick, life: 5 });
+  },
+  impact(x, y) {
+    this.impacts.push({ x, y, life: 5 });
+  },
+  text(x, y, str, color, big = false) {
+    this.texts.push({ x, y, str, color, big, life: big ? 38 : 32 });
+  },
+  armorShatter(x, y, dir) {
+    for (let i = 0; i < 5; i++) {
+      this.projectiles.push({
+        x, y: y - 14, vx: dir * (2.4 + Math.random() * 2.6) + (Math.random() - 0.5) * 2,
+        vy: -3.2 - Math.random() * 2.4, rot: i % 4, kind: 'shard', life: 30,
+      });
+    }
+  },
+  flyEnemy(x, y, dir, kind) {
+    this.projectiles.push({
+      x, y: y - 12, vx: dir * 5.2, vy: -4.8, rot: 0, kind, life: 34,
+    });
+  },
+  update() {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.life--;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.r += (r.maxR - r.r) * 0.25; r.life--;
+      if (r.life <= 0) this.rings.splice(i, 1);
+    }
+    for (let i = this.smears.length - 1; i >= 0; i--) {
+      if (--this.smears[i].life <= 0) this.smears.splice(i, 1);
+    }
+    for (let i = this.impacts.length - 1; i >= 0; i--) {
+      if (--this.impacts[i].life <= 0) this.impacts.splice(i, 1);
+    }
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      this.texts[i].y -= 0.7;
+      if (--this.texts[i].life <= 0) this.texts.splice(i, 1);
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.x += pr.vx; pr.y += pr.vy; pr.vy += 0.26;
+      if (pr.life % 4 === 0) pr.rot = (pr.rot + 1) % 4;
+      if (--pr.life <= 0) this.projectiles.splice(i, 1);
+    }
+  },
+  render(ox, oy) {
+    this.rings.forEach((r) => {
+      const c = r.life > r.maxLife / 2 ? r.colors[0] : r.colors[1];
+      ctx.strokeStyle = c; ctx.lineWidth = 3;
+      ctx.strokeRect(Math.round(ox + r.x - r.r), Math.round(oy + r.y - r.r), Math.round(r.r * 2), Math.round(r.r * 2));
+    });
+    this.smears.forEach((s) => {
+      const sx = ox + s.x, sy = oy + s.y;
+      if (s.isKick) {
+        rect(sx + s.dir * 8, sy - 14, 14, 6, PAL.white);
+        rect(sx + s.dir * 16, sy - 8, 12, 10, PAL.goldHi);
+        rect(sx + s.dir * 10, sy + 2, 10, 6, PAL.flameMid);
+      } else {
+        rect(sx + s.dir * 8, sy - 6, 22, 8, PAL.white);
+        rect(sx + s.dir * 14, sy - 4, 16, 4, PAL.goldHi);
+      }
+    });
+    this.impacts.forEach((im) => {
+      const ix = ox + im.x, iy = oy + im.y;
+      rect(ix - 14, iy - 3, 28, 6, PAL.white);
+      rect(ix - 3, iy - 14, 6, 28, PAL.white);
+      rect(ix - 8, iy - 8, 16, 16, PAL.goldHi);
+    });
+    this.projectiles.forEach((pr) => {
+      const px = ox + pr.x, py = oy + pr.y;
+      if (pr.kind === 'shard') {
+        const w = pr.rot % 2 === 0 ? 10 : 6;
+        const h = pr.rot % 2 === 0 ? 6 : 10;
+        rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
+        rect(px - w / 2, py - h / 2, w, h, PAL.steelMid);
+      } else {
+        const col = pr.kind === 'crate' ? PAL.goldBot : pr.kind === 'slime' ? PAL.limeMid : PAL.mintMid;
+        const w = pr.rot % 2 === 0 ? 20 : 14;
+        const h = pr.rot % 2 === 0 ? 14 : 20;
+        rect(px - w / 2 - 2, py - h / 2 - 2, w + 4, h + 4, PAL.void);
+        rect(px - w / 2, py - h / 2, w, h, col);
+      }
+    });
+    this.particles.forEach((p) => {
+      const idx = Math.min(p.colors.length - 1, Math.floor((1 - p.life / p.maxLife) * p.colors.length));
+      rect(ox + p.x, oy + p.y, p.size, p.size, p.colors[idx]);
+    });
+    this.texts.forEach((t) => {
+      ctx.font = t.big ? "900 15px 'Galmuri11', monospace" : "bold 12px 'Galmuri11', monospace";
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PAL.void;
+      ctx.fillText(t.str, Math.round(ox + t.x) + 1, Math.round(oy + t.y) + 1);
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.str, Math.round(ox + t.x), Math.round(oy + t.y));
+    });
+  },
+};
+
+// =====================================================================
+// 14. RENDERER (5-LAYER PARALLAX + RAYMAN HERO + BOSS ARENA)
+// =====================================================================
+function drawBackground() {
+  const isClouds = S.floor >= 25 && S.floor < 50;
+  const isSpace = S.floor >= 50;
+  rect(0, 0, W, H, isSpace ? PAL.void : isClouds ? PAL.trapBot : PAL.bgDark);
+  if (isClouds) rect(0, H - 220, W, 110, PAL.goldBot);
+
+  // Stars & Moon
+  for (let i = 0; i < 20; i++) {
+    rect((i * 73 + 19) % W, ((i * 97 + Math.floor(S.floor * 0.8)) % (H - 120)) + 40, 2, 2, isSpace ? PAL.white : PAL.stairMid);
+  }
+  rect(270, 108, 36, 36, isClouds ? PAL.goldMid : PAL.bgLight);
+  rect(278, 116, 20, 20, isClouds ? PAL.goldHi : PAL.stairMid);
+
+  // Far & Mid Parallax
+  const farX = Math.floor(-S.cam.x * 0.12);
+  for (let i = -2; i < 6; i++) {
+    const bx = ((i * 110 + farX) % (W + 220)) - 80;
+    rect(bx, H - 170, 84, 170, isClouds ? PAL.goldBot : PAL.bgMid);
+  }
+  const midX = Math.floor(-S.cam.x * 0.28);
+  for (let i = -2; i < 7; i++) {
+    const bx = ((i * 84 + midX) % (W + 168)) - 60;
+    rect(bx, H - 100, 56, 100, isClouds ? PAL.flameMid : PAL.bgLight);
+  }
+}
+
+function drawRaymanHero(sx, sy) {
+  const d = S.player.dir;
+  const cx = Math.round(sx + S.player.lungeX), cy = Math.round(sy);
+  const bob = Math.round(Math.sin(S.tickCount * 0.16) * 1.5);
+  const isPunch = S.player.animState === 'PUNCH';
+  const isKick = S.player.animState === 'KICK';
+  const isJump = S.player.animState === 'JUMP';
+  const yOff = isJump ? -7 : isKick ? -4 : bob;
+
+  if (S.feverTimer > 0) {
+    rect(cx - 18, cy - 38 + yOff, 36, 38, PAL.flameMid);
+    rect(cx - 14, cy - 34 + yOff, 28, 30, PAL.goldMid);
+  }
+
+  // 2 Floating Red Sneakers (No Legs!)
+  const backSX = cx - d * 9, backSY = cy - 7;
+  rect(backSX - 6, backSY - 1, 12, 8, PAL.void);
+  rect(backSX - 5, backSY, 10, 4, PAL.trapMid);
+  rect(backSX - 5, backSY + 4, 10, 2, PAL.white);
+
+  const frontSX = isKick ? cx + d * 24 : cx + d * 8;
+  const frontSY = isKick ? cy - 19 : cy - 7;
+  rect(frontSX - 7, frontSY - 2, 14, 9, PAL.void);
+  rect(frontSX - 6, frontSY - 1, 12, 5, S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid);
+  rect(frontSX - 6, frontSY + 4, 12, 2, PAL.white);
+
+  // Floating Torso
+  const tx = cx - 7, ty = cy - 22 + yOff;
+  rect(tx - 2, ty - 2, 18, 15, PAL.void);
+  rect(tx, ty, 14, 11, S.player.hitFlash > 0 ? PAL.white : PAL.cyanMid);
+  rect(tx + 2, ty + 2, 10, 4, PAL.white);
+
+  // Floating Head
+  const hx = cx - 7 + (isPunch ? d * 2 : 0), hy = cy - 37 + yOff;
+  rect(hx - 2, hy - 2, 18, 14, PAL.void);
+  rect(hx, hy, 14, 10, PAL.flameHi);
+  rect(hx, hy, 14, 3, PAL.trapMid);
+  const ex = d === 1 ? hx + 7 : hx + 2;
+  rect(ex, hy + 4, 2, 4, PAL.void); rect(ex + 3, hy + 4, 2, 4, PAL.void);
+
+  // 2 Floating White-Gloved Fists (No Arms!)
+  const bfx = cx - d * 13, bfy = cy - 17 + yOff;
+  rect(bfx - 5, bfy - 5, 10, 10, PAL.void);
+  rect(bfx - 4, bfy - 4, 8, 8, PAL.white);
+
+  const ffx = isPunch ? cx + d * 27 : cx + d * 13;
+  const ffy = cy - 17 + yOff;
+  rect(ffx - 6, ffy - 6, 12, 12, PAL.void);
+  rect(ffx - 5, ffy - 5, 10, 10, PAL.white);
+}
+
+function drawEnemy(e, sx, sy) {
+  const rx = sx + Math.round(e.recoilX) + (e.hurtTimer > 0 ? (S.tickCount % 2 === 0 ? 2 : -2) : 0);
+  const wFlash = e.whiteFlash > 0;
+
+  if (e.kind === 'crate') {
+    const x = rx - 11, y = sy - 20;
+    rect(x - 2, y - 2, 26, 24, wFlash ? PAL.white : PAL.void);
+    rect(x, y, 22, 20, wFlash ? PAL.white : PAL.goldBot);
+    if (!wFlash) { rect(x + 2, y + 2, 18, 16, PAL.woodDark); rect(x + 2, y + 8, 18, 4, PAL.goldMid); }
+    return;
+  }
+  if (e.kind === 'slime') {
+    const x = rx - 11, y = sy - 15;
+    rect(x - 2, y - 2, 26, 19, wFlash ? PAL.white : PAL.void);
+    rect(x, y, 22, 15, wFlash ? PAL.white : PAL.limeMid);
+    if (!wFlash) { rect(x + 2, y + 2, 16, 4, PAL.limeHi); rect(x + 5, y + 5, 3, 4, PAL.void); rect(x + 14, y + 5, 3, 4, PAL.void); }
+    return;
+  }
+  if (e.hp >= 2) {
+    // 2-Hit Armored Heavy Goblin
+    const x = rx - 13, y = sy - 28;
+    rect(x - 2, y - 2, 30, 32, wFlash ? PAL.white : PAL.void);
+    rect(x, y, 26, 28, wFlash ? PAL.white : PAL.steelMid);
+    if (!wFlash) {
+      rect(x - 4, y - 6, 4, 6, PAL.white); rect(x + 26, y - 6, 4, 6, PAL.white);
+      rect(x + 4, y + 5, 18, 4, PAL.void); rect(x + 6, y + 6, 3, 2, PAL.trapMid); rect(x + 17, y + 6, 3, 2, PAL.trapMid);
+      rect(rx - 14, y - 19, 28, 12, PAL.void); rect(rx - 13, y - 18, 26, 10, PAL.steelMid);
+      ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+      ctx.fillText('🛡️2', rx, y - 10);
+    }
+  } else if (e.meltedByFever) {
+    const x = rx - 10, y = sy - 20;
+    rect(x - 2, y - 2, 24, 24, PAL.flameMid);
+    rect(x, y, 20, 20, wFlash ? PAL.white : PAL.flameHi);
+    rect(rx - 18, y - 17, 36, 11, PAL.void); rect(rx - 17, y - 16, 34, 9, PAL.flameMid);
+    ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.fillText('🔥1HIT', rx, y - 9);
+  } else {
+    // Armor Broken -> Naked Trembling Goblin
+    const sh = S.tickCount % 4 < 2 ? 1 : -1;
+    const x = rx + sh - 9, y = sy - 20;
+    rect(x - 2, y - 2, 22, 24, wFlash ? PAL.white : PAL.void);
+    rect(x, y, 18, 20, wFlash ? PAL.white : PAL.mintMid);
+    if (!wFlash) {
+      rect(x + 3, y + 4, 3, 3, PAL.void); rect(x + 12, y + 4, 3, 3, PAL.void);
+      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
+      ctx.fillText('♥', rx, y - 5);
+    }
+  }
+}
+
+function drawStair(s, ox, oy, isNext, isTele) {
+  const sy = oy + s.y;
+  if (s.type === 'fork') {
+    const lx = ox + s.leftX, rx = ox + s.rightX;
+    if (!s.chosen || s.chosen === 'safe') {
+      rect(lx - 24, sy - 2, 48, 18, PAL.void); rect(lx - 22, sy, 44, 14, PAL.mintMid);
+      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.mintMid; ctx.fillText('💚 안전', lx, sy - 6); }
+    }
+    if (!s.chosen || s.chosen === 'risk') {
+      rect(rx - 24, sy - 2, 48, 18, PAL.void); rect(rx - 22, sy, 44, 14, PAL.goldMid);
+      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi; ctx.fillText('💰 위험', rx, sy - 6); }
+    }
+    return;
+  }
+
+  const sx = ox + s.x + (s.type === 'crumble' && s.crack > 0 ? Math.round((Math.random() - 0.5) * 4) : 0);
+  let topC = PAL.stairTop, midC = PAL.stairMid;
+  if (isTele) { topC = PAL.white; midC = PAL.goldMid; }
+  else if (s.type === 'gold') { topC = PAL.goldHi; midC = PAL.goldMid; }
+  else if (s.type === 'crumble') { topC = PAL.flameHi; midC = PAL.flameMid; }
+
+  rect(sx - 24, sy - 2, 48, 18, isNext ? PAL.cyanMid : PAL.void);
+  rect(sx - 22, sy, 44, 5, topC);
+  rect(sx - 22, sy + 5, 44, 9, midC);
+
+  if (s.type === 'crumble' && s.crack > 0) {
+    rect(sx - 22, sy + 17, 44, 5, PAL.void);
+    rect(sx - 21, sy + 18, Math.round(42 * (1 - s.crack)), 3, PAL.trapMid);
+  }
+  if (s.enemy && s.enemy.hp > 0) drawEnemy(s.enemy, sx, sy);
+
+  if (s.hourglass) {
+    const hy = sy - 14 + Math.round(Math.sin(S.tickCount * 0.16) * 2);
+    rect(sx - 8, hy - 8, 16, 16, PAL.void);
+    rect(sx - 6, hy - 6, 12, 3, PAL.goldMid); rect(sx - 6, hy + 3, 12, 3, PAL.goldMid);
+    rect(sx - 4, hy - 3, 8, 6, PAL.cyanMid);
+  }
+  if (s.index === S.targetFlagFloor) {
+    rect(sx + 18, sy - 28, 2, 28, PAL.white);
+    rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
+    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
+    ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
+  }
+  if (isNext) {
+    const arrow = s.dirFromPrev === -1 ? '◀' : '▶';
+    const ay = (s.enemy && s.enemy.hp > 0) ? sy - 46 : sy - 8;
+    if (S.showNextArrowHighlight) {
+      rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
+      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
+    } else {
+      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.cyanMid; ctx.fillText(arrow, sx, ay);
+    }
+  }
+}
+
+function drawBannerAndBorder() {
+  if (S.banner.timer > 0) {
+    const bh = S.banner.sub ? 42 : 26;
+    rect(10, 134, W - 20, bh + 4, PAL.void);
+    rect(12, 136, W - 24, bh, S.banner.bg);
+    ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = S.banner.fg;
+    ctx.fillText(S.banner.text, W / 2, 154);
+    if (S.banner.sub) { ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.fillText(S.banner.sub, W / 2, 171); }
+  }
+  if (S.borderFlash.timer > 0) {
+    const t = 6;
+    rect(0, 0, W, t, S.borderFlash.color); rect(0, H - t, W, t, S.borderFlash.color);
+    rect(0, 0, t, H, S.borderFlash.color); rect(W - t, 0, t, H, S.borderFlash.color);
+  }
+}
+
+export { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair };

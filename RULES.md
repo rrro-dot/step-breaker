@@ -100,6 +100,13 @@ step-breaker/
     └── game.js         # 메인 루프, 계단 생성, 입력 처리, 상태 머신
 ```
 
+### 모듈 구성 규칙 (v9.1 모듈 분리 반영)
+* **ES Module:** `index.html`이 `<script type="module" src="./src/game.js">`로 엔트리만 불러옴. 빌드 도구 없음.
+* **실행:** GitHub Pages 주소 또는 로컬 서버(`python -m http.server` 등)로 확인. `index.html` 더블클릭(file://)으로는 모듈이 차단되어 실행되지 않음.
+* **공유 런 상태 `S`:** 여러 모듈이 읽고 쓰는 런 상태(층수·시간·골드·플레이어·카메라 등)는 `game.js`의 `S` 객체에만 둠 (`S.floor`, `S.timeGauge` …). 다른 모듈의 `let` 변수를 직접 대입하지 말 것(ES Module 규칙상 오류).
+* **폰트 (SIL OFL 1.1, 상업용 무료):** 본문/UI = 수트(`SUIT`), 타이틀·HUD·캔버스 텍스트 = 갈무리(`Galmuri11`, 9px 이하는 `Galmuri7`). 대체 폰트는 `sans-serif`/`monospace`.
+* **오버레이:** 반투명 없이 `PAL.void` 단색 + 픽셀 테두리(`bgLight → void → bgMid`).
+
 ### 에이전트 작업 시 필수 준수 사항
 1. **최소 변경 (Diff-Only):** 요청받은 모듈 파일만 수정하고, 관련 없는 파일이나 레이아웃을 임의로 재작성하지 말 것.
 2. **안전한 오디오/스토리지:** 모든 `AudioContext`와 `localStorage` 호출은 `try/catch`로 감싸 실행 차단을 방지할 것.
