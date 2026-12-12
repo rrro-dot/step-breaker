@@ -170,6 +170,7 @@
       display: flex; flex-direction: column; gap: 6px;
     }
     .boss-test-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .boss-test-full { grid-column: 1 / -1; }
     .boss-test-btn {
       background: #3a1945; color: #fff3a1; border: 2px solid #ff8aa8; border-radius: 6px;
       padding: 8px 6px; font-size: 11px; font-weight: 900; cursor: pointer; line-height: 1.3;
@@ -326,6 +327,7 @@
           <div class="boss-test-row">
             <button id="btnTestBoss1" type="button" class="boss-test-btn">⚔️ 보스 1:<br/>철갑 거인 테스트</button>
             <button id="btnTestBoss2" type="button" class="boss-test-btn">⚔️ 보스 2:<br/>슬라임 킹 테스트</button>
+            <button id="btnTestBoss3" type="button" class="boss-test-btn boss-test-full">💣 3. 폭탄 군주(킥백)</button>
           </div>
         </div>
 

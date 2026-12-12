@@ -1,9 +1,9 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
+import { CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
-import { boss, exitBossToStairs, finishBossStage, handleBossInput, renderBossArena, startBossStage } from './boss.js';
+import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
 // 공유 런 상태(S) — 여러 모듈이 읽고 쓰는 런 상태. 아래 6. GAME STATE에서 원래 순서대로 초기화됨
@@ -26,6 +26,7 @@ const btnMute = document.getElementById('btnMute');
 const btnTogglePanel = document.getElementById('btnTogglePanel');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
+const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
@@ -476,9 +477,9 @@ function advanceOneStep(stair, isFork) {
     ensureStairs(); updatePanel(); return;
   }
 
-  // 25F Independent Boss Stage
+  // 25F Independent Boss Stage (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환)
   if (S.floor >= S.nextBossFloor) {
-    const bType = (S.nextBossFloor % 50 === 0) ? 'slime_king' : 'iron_giant';
+    const bType = getBossTypeForFloor(S.nextBossFloor);
     S.nextBossFloor += 25;
     ensureStairs();
     startBossStage(bType);
@@ -593,51 +594,7 @@ function updateFixed(dt) {
     return;
   }
   if (S.state === 'BOSS_FIGHT') {
-    boss.timeLeft -= dt;
-    if (boss.stunTimer > 0) boss.stunTimer = Math.max(0, boss.stunTimer - dt);
-    if (boss.whiteFlash > 0) boss.whiteFlash--;
-    if (boss.hurtShake > 0) boss.hurtShake--;
-    if (boss.lightningBoltTimer > 0) boss.lightningBoltTimer--;
-    if (S.feverTimer > 0) S.feverTimer = Math.max(0, S.feverTimer - dt);
-
-    if (boss.type === 'iron_giant') {
-      if (boss.guardTimer > 0) {
-        boss.guardTimer -= dt;
-        if (boss.guardTimer <= 0) { boss.guardSide = 0; boss.guardCooldown = 2.5; }
-      } else {
-        boss.guardCooldown -= dt;
-        if (boss.guardCooldown <= 0) { boss.guardSide = Math.random() < 0.5 ? -1 : 1; boss.guardTimer = 2.2; SFX.clang(); }
-      }
-    } else {
-      if (boss.phase === 'PARRY') {
-        if (boss.telegraphTimer > 0) {
-          boss.telegraphTimer -= dt;
-          if (boss.telegraphTimer <= 0) {
-            if (S.shieldStacks > 0) {
-              S.shieldStacks--; boss.parryCount++; boss.attackPauseTimer = 0.45; SFX.shield();
-              if (boss.parryCount >= 3) { boss.phase = 'GROGGY'; boss.groggyTimer = 3.2; boss.parryCount = 0; }
-              updatePanel();
-            } else {
-              boss.timeLeft = Math.max(0, boss.timeLeft - 1.5); boss.attackPauseTimer = 0.55;
-              S.cam.shake = 8; SFX.hit(); flashBorder(PAL.trapMid, 0.25);
-            }
-          }
-        } else {
-          boss.attackPauseTimer -= dt;
-          if (boss.attackPauseTimer <= 0) { boss.attackDir = Math.random() < 0.5 ? -1 : 1; boss.telegraphTimer = boss.telegraphMax; }
-        }
-      } else {
-        boss.groggyTimer -= dt;
-        if (boss.groggyTimer <= 0) { boss.phase = 'PARRY'; boss.attackPauseTimer = 0.5; }
-      }
-    }
-
-    if (S.player.lungeX !== 0) S.player.lungeX *= 0.65;
-    if (S.player.animTimer > 0 && --S.player.animTimer === 0) S.player.animState = 'IDLE';
-    S.cam.punchX *= 0.6; S.cam.punchY *= 0.6;
-    if (S.cam.shake > 0) S.cam.shake = Math.max(0, S.cam.shake - 0.6);
-    PixelFX.update();
-    if (boss.timeLeft <= 0 && boss.hp > 0) finishBossStage('ESCAPE');
+    updateBossFight(dt);
     return;
   }
 
@@ -662,7 +619,7 @@ function updateFixed(dt) {
       if (S.autoMove.remaining <= 0) {
         S.state = 'PLAYING'; S.landingInputGrace = 0.25; S.landingTimerGrace = 0.30; S.showNextArrowHighlight = true;
         if (S.floor >= S.nextBossFloor) {
-          const bt = (S.nextBossFloor % 50 === 0) ? 'slime_king' : 'iron_giant';
+          const bt = getBossTypeForFloor(S.nextBossFloor);
           S.nextBossFloor += 25; startBossStage(bt);
         } else if (S.floor >= S.nextShopFloor) {
           S.nextShopFloor += 30; S.isBossShop = false; openShop();
@@ -773,6 +730,7 @@ btnStart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 btnRestart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 btnTestBoss1.addEventListener('click', () => startBossStage('iron_giant'));
 btnTestBoss2.addEventListener('click', () => startBossStage('slime_king'));
+btnTestBoss3.addEventListener('click', () => startBossStage('bomb_lord'));
 
 function bindDir(el, dx) {
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('pressed'); handleStepInput(dx); });

@@ -1,6 +1,6 @@
 // boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { getGoldMult } from './balance.js';
+import { BOMB_LORD_CFG, IRON_GIANT_CFG, getGoldMult } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
 import { S, flashBorder, gameOverOverlay, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel } from './game.js';
@@ -9,13 +9,32 @@ let boss = {
   type: 'iron_giant', name: '', hp: 28, maxHp: 28, timeLeft: 11, maxTime: 11,
   introTimer: 0, outroTimer: 0, outroResult: null, dropY: -180,
   hitCount: 0, lastInputDir: 0, stunTimer: 0, whiteFlash: 0, hurtShake: 0, lightningBoltTimer: 0,
-  guardSide: 0, guardTimer: 0, guardCooldown: 2.5, armorStage: 0,
+  // Iron Giant shield state
+  guardSide: 0, guardTimer: 0, guardWarnSide: 0, guardWarnTimer: 0, guardCooldown: 2.6, armorStage: 0,
+  // Twin Slime King parry state
   phase: 'PARRY', attackDir: -1, telegraphTimer: 0, telegraphMax: 0.85, attackPauseTimer: 0.5,
   parryCount: 0, groggyTimer: 0,
+  // Bomb Goblin Lord kickback state
+  bombs: [], enraged: false, throwCooldown: 0.25, queuedThrow: null,
+  kickStreak: 0, throwAnimDir: 0, throwAnimTimer: 0, lastThrowLane: 0, doubleToggle: true,
+  zoneFlashL: 0, zoneFlashR: 0,
 };
 
+function rollGuardCooldown() {
+  const span = IRON_GIANT_CFG.guardCooldownMax - IRON_GIANT_CFG.guardCooldownMin;
+  return IRON_GIANT_CFG.guardCooldownMin + Math.random() * span;
+}
+
+function getBombZoneHalf() {
+  const mult = S.feverTimer > 0 ? BOMB_LORD_CFG.feverZoneMult : 1.0;
+  return {
+    goodHalf: Math.round(BOMB_LORD_CFG.goodHalf * mult),
+    perfectHalf: Math.round(BOMB_LORD_CFG.perfectHalf * mult),
+  };
+}
+
 // =====================================================================
-// 11. INDEPENDENT 2-BUTTON BOSS STAGE (IRON GIANT & TWIN SLIME KING)
+// 11. INDEPENDENT 2-BUTTON BOSS STAGE (IRON GIANT / SLIME KING / BOMB LORD)
 // =====================================================================
 function startBossStage(bossType) {
   ensureAudio();
@@ -26,26 +45,60 @@ function startBossStage(bossType) {
 
   const tier = Math.max(1, Math.floor(S.floor / 25) + 1);
   const isGiant = bossType === 'iron_giant';
+  const isBomb = bossType === 'bomb_lord';
 
   boss.type = bossType;
-  boss.name = isGiant ? '철갑 거인 IRON GIANT' : '쌍두 슬라임 킹 SLIME KING';
-  boss.maxHp = isGiant ? (28 + (tier - 1) * 10) : (24 + (tier - 1) * 8);
+  if (isGiant) {
+    boss.name = '철갑 거인 IRON GIANT';
+    boss.maxHp = 28 + (tier - 1) * 10;
+    boss.maxTime = 11.0;
+  } else if (isBomb) {
+    boss.name = '폭탄 군주 BOMB LORD';
+    boss.maxHp = BOMB_LORD_CFG.baseHp + (tier - 1) * BOMB_LORD_CFG.hpPerTier;
+    boss.maxTime = BOMB_LORD_CFG.maxTime;
+  } else {
+    boss.name = '쌍두 슬라임 킹 SLIME KING';
+    boss.maxHp = 24 + (tier - 1) * 8;
+    boss.maxTime = 14.0;
+  }
   boss.hp = boss.maxHp;
-  boss.maxTime = isGiant ? 11.0 : 14.0;
   boss.timeLeft = boss.maxTime;
   boss.introTimer = 1.0; boss.outroTimer = 0; boss.outroResult = null; boss.dropY = -160;
   boss.hitCount = 0; boss.lastInputDir = 0; boss.stunTimer = 0; boss.whiteFlash = 0; boss.hurtShake = 0; boss.lightningBoltTimer = 0;
-  boss.guardSide = 0; boss.guardTimer = 0; boss.guardCooldown = 2.5; boss.armorStage = 0;
+  boss.guardSide = 0; boss.guardTimer = 0; boss.guardWarnSide = 0; boss.guardWarnTimer = 0;
+  boss.guardCooldown = rollGuardCooldown(); boss.armorStage = 0;
   boss.phase = 'PARRY'; boss.attackDir = Math.random() < 0.5 ? -1 : 1;
   boss.telegraphTimer = 0; boss.telegraphMax = 0.85; boss.attackPauseTimer = 0.5;
   boss.parryCount = 0; boss.groggyTimer = 0;
+  boss.bombs = []; boss.enraged = false; boss.throwCooldown = 0.25; boss.queuedThrow = null;
+  boss.kickStreak = 0; boss.throwAnimDir = 0; boss.throwAnimTimer = 0; boss.lastThrowLane = 0;
+  boss.doubleToggle = true; boss.zoneFlashL = 0; boss.zoneFlashR = 0;
 
   S.autoMove.remaining = 0; S.crumbleTimer = 0; PixelFX.clear();
   S.state = 'BOSS_INTRO';
   SFX.bossWarn();
   flashBorder(PAL.trapMid, 0.4);
-  showBanner('⚠ BOSS APPROACHING!', isGiant ? '철갑 거인: 좌/우 광속 난타!' : '슬라임 킹: 3회 패링 → 그로기 극딜!', PAL.trapMid, PAL.white, 1.1);
+  const sub = isGiant
+    ? '철갑 거인: 좌/우 강철 방패 피해 약점 난타!'
+    : isBomb
+      ? '폭탄 군주: 타겟 존에서 ◀/▶ 폭탄 킥백!'
+      : '슬라임 킹: 3회 패링 → 그로기 극딜!';
+  showBanner('⚠ BOSS APPROACHING!', sub, PAL.trapMid, PAL.white, 1.1);
   updatePanel();
+}
+
+function checkBombLordEnrage() {
+  if (boss.type !== 'bomb_lord' || boss.enraged || boss.hp <= 0) return;
+  if (boss.hp <= boss.maxHp * BOMB_LORD_CFG.enrageHpRatio) {
+    boss.enraged = true;
+    boss.doubleToggle = true;
+    const enragedSpeed = BOMB_LORD_CFG.bombSpeed * BOMB_LORD_CFG.enrageSpeedMult;
+    boss.bombs.forEach((b) => { if (b.state === 'incoming') b.vy = enragedSpeed; });
+    SFX.bossWarn();
+    flashBorder(PAL.flameMid, 0.35);
+    S.cam.shake = 7;
+    showBanner('🔥 폭탄 군주 분노!', '속도 1.25배 · 0.28초 좌-우 2연속 투척!', PAL.trapMid, PAL.white, 1.15);
+  }
 }
 
 function dealBossDamage(dmg, dx, label, col) {
@@ -55,18 +108,140 @@ function dealBossDamage(dmg, dx, label, col) {
   PixelFX.impact(bx + dx * 24, by + 16);
   PixelFX.text(bx + (Math.random() - 0.5) * 60, by - 26, label, col, true);
 
-  if (S.builds.vampKick > 0) boss.timeLeft = Math.min(boss.maxTime, boss.timeLeft + 0.18);
-  if (S.builds.lightning > 0 && boss.hitCount % 10 === 0 && boss.hp > 0) {
-    boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
-    boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
-    PixelFX.text(bx, by - 64, '⚡ THUNDER SMITE!', PAL.cyanMid, true);
+  if (boss.type !== 'bomb_lord') {
+    if (S.builds.vampKick > 0) boss.timeLeft = Math.min(boss.maxTime, boss.timeLeft + 0.18);
+    if (S.builds.lightning > 0 && boss.hitCount % 10 === 0 && boss.hp > 0) {
+      boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
+      boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
+      PixelFX.text(bx, by - 64, '⚡ THUNDER SMITE!', PAL.cyanMid, true);
+    }
   }
   if (boss.type === 'iron_giant') {
     const r = boss.hp / boss.maxHp;
     if (boss.armorStage === 0 && r < 0.65) { boss.armorStage = 1; SFX.clang(); PixelFX.armorShatter(bx, by, dx); }
     else if (boss.armorStage === 1 && r < 0.30) { boss.armorStage = 2; SFX.clang(); PixelFX.armorShatter(bx, by, -dx); }
   }
+  if (boss.type === 'bomb_lord') checkBombLordEnrage();
   if (boss.hp <= 0) finishBossStage('WIN');
+}
+
+// ----- Bomb Goblin Lord Helpers -----
+function spawnLordBomb(lane) {
+  // 동시 투척 금지 안전 장치: 방금 투척된 폭탄이 스폰 지점에 있으면 생성 스킵
+  const tooClose = boss.bombs.some((b) => b.state === 'incoming' && b.y < BOMB_LORD_CFG.spawnY + 18);
+  if (tooClose) return;
+  const isGold = S.feverTimer > 0 || Math.random() < BOMB_LORD_CFG.goldChance;
+  const speed = BOMB_LORD_CFG.bombSpeed * (boss.enraged ? BOMB_LORD_CFG.enrageSpeedMult : 1.0);
+  const lx = W / 2 + lane * BOMB_LORD_CFG.laneOffset;
+  boss.bombs.push({
+    lane, x: lx, y: BOMB_LORD_CFG.spawnY, vx: 0, vy: speed,
+    isGold, state: 'incoming', dmg: 0, judge: '', trail: [],
+  });
+  boss.throwAnimDir = lane;
+  boss.throwAnimTimer = 0.18;
+  boss.lastThrowLane = lane;
+  SFX.bombThrow();
+  PixelFX.burst(lx, BOMB_LORD_CFG.spawnY, 5, isGold ? [PAL.white, PAL.goldHi] : [PAL.flameHi, PAL.flameMid], -0.8);
+}
+
+function reflectBomb(bomb, judge, judgeMult) {
+  const effectiveGold = bomb.isGold || S.feverTimer > 0;
+  bomb.isGold = effectiveGold;
+  bomb.state = 'reflected';
+  bomb.judge = judge;
+
+  const tx = W / 2, ty = BOMB_LORD_CFG.faceY;
+  const dist = Math.hypot(tx - bomb.x, ty - bomb.y) || 1;
+  bomb.vx = ((tx - bomb.x) / dist) * BOMB_LORD_CFG.reflectSpeed;
+  bomb.vy = ((ty - bomb.y) / dist) * BOMB_LORD_CFG.reflectSpeed;
+
+  const bombMult = effectiveGold ? BOMB_LORD_CFG.goldDmgMult : 1.0;
+  const steelMult = 1 + S.builds.steelBoots * 0.5;
+  bomb.dmg = BOMB_LORD_CFG.baseDmg * bombMult * judgeMult * steelMult;
+
+  S.player.dir = bomb.lane;
+  S.player.animState = 'KICK';
+  S.player.animTimer = 8;
+  S.player.lungeX = bomb.lane * 10;
+  if (bomb.lane === -1) boss.zoneFlashL = 6;
+  else boss.zoneFlashR = 6;
+
+  PixelFX.smear(W / 2 + bomb.lane * 14, 412, bomb.lane, true);
+  PixelFX.impact(bomb.x, bomb.y);
+
+  if (judge === 'PERFECT') {
+    S.hitStopTimer = BOMB_LORD_CFG.perfectHitStop;
+    S.cam.shake = 5;
+    SFX.bombPerfect();
+    PixelFX.ring(bomb.x, bomb.y, 34, [PAL.white, PAL.goldHi]);
+    PixelFX.text(bomb.x, bomb.y - 24, effectiveGold ? '★ PERFECT!' : 'PERFECT! 1.4x', PAL.goldHi, true);
+  } else if (judge === 'AUTO') {
+    S.hitStopTimer = BOMB_LORD_CFG.perfectHitStop;
+    S.cam.shake = 6;
+    SFX.shield();
+    PixelFX.ring(bomb.x, bomb.y, 40, [PAL.white, PAL.cyanMid]);
+    PixelFX.text(bomb.x, bomb.y - 24, '🛡️ AUTO 1.5x!', PAL.cyanMid, true);
+  } else {
+    S.cam.shake = 3;
+    SFX.bombKick();
+    PixelFX.text(bomb.x, bomb.y - 22, effectiveGold ? '★ GOOD!' : 'GOOD!', PAL.cyanMid, false);
+  }
+
+  if (effectiveGold) {
+    const gGain = Math.round(BOMB_LORD_CFG.goldReward * getGoldMult());
+    S.gold += gGain;
+    SFX.goldBomb();
+    PixelFX.text(bomb.x, bomb.y - 42, `+${gGain}G`, PAL.goldMid, false);
+  }
+
+  if (S.builds.vampKick > 0) {
+    boss.timeLeft = Math.min(boss.maxTime, boss.timeLeft + BOMB_LORD_CFG.vampTimeGain);
+    PixelFX.text(W / 2, 372, `🩸 +${BOMB_LORD_CFG.vampTimeGain.toFixed(2)}s`, PAL.mintMid, false);
+  }
+
+  boss.kickStreak++;
+  if (S.builds.lightning > 0 && boss.kickStreak % BOMB_LORD_CFG.lightningStreak === 0 && boss.hp > 0) {
+    boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
+    boss.whiteFlash = 4; boss.hurtShake = 6;
+    boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
+    PixelFX.text(W / 2, 188, `⚡ ${boss.kickStreak}연속 낙뢰!`, PAL.cyanMid, true);
+    checkBombLordEnrage();
+    if (boss.hp <= 0) finishBossStage('WIN');
+  }
+  updatePanel();
+}
+
+function triggerBombLordMiss(sourceBomb, missX) {
+  if (S.shieldStacks > 0) {
+    let target = sourceBomb;
+    if (!target) {
+      let bestY = -1;
+      for (const b of boss.bombs) {
+        if (b.state === 'incoming' && b.y > bestY) { bestY = b.y; target = b; }
+      }
+    }
+    if (target) {
+      S.shieldStacks--;
+      flashBorder(PAL.cyanMid, 0.28);
+      showBanner(`🛡️ 방패 자동 반사! (남은 방패: ${S.shieldStacks})`, 'MISS 1회 방어 + 1.5배 자동 반사!', PAL.cyanMid, PAL.void, 0.9);
+      reflectBomb(target, 'AUTO', BOMB_LORD_CFG.shieldAutoMult);
+      return;
+    }
+  }
+
+  if (sourceBomb) {
+    const idx = boss.bombs.indexOf(sourceBomb);
+    if (idx !== -1) boss.bombs.splice(idx, 1);
+  }
+  boss.kickStreak = 0;
+  boss.stunTimer = BOMB_LORD_CFG.missStun;
+  boss.timeLeft = Math.max(0, boss.timeLeft - BOMB_LORD_CFG.missTimePenalty);
+  S.player.hitFlash = 8;
+  S.cam.shake = 8;
+  SFX.bombExplode();
+  flashBorder(PAL.trapMid, 0.25);
+  PixelFX.burst(missX, BOMB_LORD_CFG.zoneY, 14, [PAL.white, PAL.trapMid, PAL.flameMid], -1.6);
+  PixelFX.text(missX, BOMB_LORD_CFG.zoneY - 22, `MISS! -${BOMB_LORD_CFG.missTimePenalty.toFixed(1)}s`, PAL.trapMid, true);
 }
 
 function handleBossInput(dx) {
@@ -74,30 +249,81 @@ function handleBossInput(dx) {
   const steelMult = 1 + S.builds.steelBoots * 0.5;
   const feverMult = S.feverTimer > 0 ? 2.0 : 1.0;
 
+  // 1) Iron Giant: 강철 방패(막힘 0dmg+경직 / 수호방패 반격 / 열린쪽 1.2x / 무방패 교대 1.3x)
   if (boss.type === 'iron_giant') {
     if (boss.guardSide !== 0 && boss.guardSide === dx) {
       if (S.shieldStacks > 0) {
-        S.shieldStacks--; boss.guardSide = 0; boss.guardTimer = 0;
+        S.shieldStacks--; boss.guardSide = 0; boss.guardTimer = 0; boss.guardCooldown = rollGuardCooldown();
+        S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 8; S.player.lungeX = dx * 10;
         SFX.shield(); flashBorder(PAL.cyanMid, 0.28);
-        showBanner(`🛡️ 방패 반격! (남은 방패: ${S.shieldStacks})`, '가드 분쇄 + 반격 데미지!', PAL.cyanMid, PAL.void, 0.9);
+        PixelFX.armorShatter(W / 2 + dx * 76, 260, -dx);
+        showBanner(`🛡️ 방패 반격! (남은 방패: ${S.shieldStacks})`, '강철 방패 분쇄 + 자동 반격!', PAL.cyanMid, PAL.void, 0.9);
         dealBossDamage(3.0 * steelMult * feverMult, dx, 'COUNTER!', PAL.cyanMid);
         updatePanel(); return;
       }
-      boss.stunTimer = 0.25; S.cam.shake = 6; SFX.clang(); flashBorder(PAL.trapMid, 0.2);
-      PixelFX.text(W / 2 + dx * 40, 260, 'CLANG! 가드!', PAL.steelMid, true);
+      boss.stunTimer = IRON_GIANT_CFG.stunDur;
+      S.player.dir = dx; S.player.lungeX = -dx * 6; S.player.hitFlash = 6;
+      S.cam.shake = 6; SFX.clang(); flashBorder(PAL.trapMid, 0.2);
+      PixelFX.burst(W / 2 + dx * 74, 260, 10, [PAL.white, PAL.steelMid, PAL.goldHi], -1.4);
+      PixelFX.text(W / 2 + dx * 42, 260, 'CLANG! 0 DMG', PAL.steelMid, true);
       return;
     }
-    const isAlt = boss.lastInputDir !== 0 && boss.lastInputDir !== dx;
+
+    const isOpenWeak = boss.guardSide !== 0 && boss.guardSide !== dx;
+    const isAlt = boss.guardSide === 0 && boss.lastInputDir !== 0 && boss.lastInputDir !== dx;
     boss.lastInputDir = dx;
     S.player.dir = dx; S.player.animState = boss.hitCount % 2 === 0 ? 'PUNCH' : 'KICK';
-    S.player.animTimer = 6; S.player.lungeX = dx * 8; S.cam.punchX = dx * 3; S.cam.shake = 3;
+    S.player.animTimer = 6; S.player.lungeX = dx * 8; S.cam.punchX = dx * 3; S.cam.shake = isOpenWeak ? 4 : 3;
     PixelFX.smear(W / 2 + dx * 10, 415, dx, S.player.animState === 'KICK');
     SFX.step(boss.hitCount + 2);
-    dealBossDamage(1.0 * (isAlt ? 1.3 : 1.0) * steelMult * feverMult, dx, isAlt ? 'CRIT!' : 'HIT!', isAlt ? PAL.goldHi : PAL.white);
+
+    const hitMult = isOpenWeak ? IRON_GIANT_CFG.weakMult : (isAlt ? IRON_GIANT_CFG.altCritMult : 1.0);
+    const hitLabel = isOpenWeak ? 'WEAK! 1.2x' : (isAlt ? 'CRIT! 1.3x' : 'HIT!');
+    const hitCol = isOpenWeak ? PAL.limeHi : (isAlt ? PAL.goldHi : PAL.white);
+    dealBossDamage(1.0 * hitMult * steelMult * feverMult, dx, hitLabel, hitCol);
     return;
   }
 
-  // Twin Slime King
+  // 3) Bomb Goblin Lord: 타겟 존 폭탄 킥백
+  if (boss.type === 'bomb_lord') {
+    const { goodHalf, perfectHalf } = getBombZoneHalf();
+    let bestBomb = null;
+    let bestDist = Infinity;
+    for (const b of boss.bombs) {
+      if (b.state === 'incoming' && b.lane === dx) {
+        const d = Math.abs(b.y - BOMB_LORD_CFG.zoneY);
+        if (d <= goodHalf && d < bestDist) { bestDist = d; bestBomb = b; }
+      }
+    }
+    if (bestBomb) {
+      const isPerfect = bestDist <= perfectHalf;
+      reflectBomb(
+        bestBomb,
+        isPerfect ? 'PERFECT' : 'GOOD',
+        isPerfect ? BOMB_LORD_CFG.perfectMult : BOMB_LORD_CFG.goodMult
+      );
+      return;
+    }
+
+    // 타겟 존 밖 입력 처리: 날아오는 폭탄이 없으면 헛발차기만(억울한 경직 방지), 있으면 MISS 판정
+    const incoming = boss.bombs.filter((b) => b.state === 'incoming');
+    if (incoming.length === 0) {
+      S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 5; S.player.lungeX = dx * 6;
+      return;
+    }
+    // 반대편 타겟 존 근처에 있던 폭탄을 오입력으로 놓친 경우 해당 폭탄을 소비해 중복 MISS 방지
+    let nearBomb = null;
+    let minNearDist = Infinity;
+    for (const b of incoming) {
+      const d = Math.abs(b.y - BOMB_LORD_CFG.zoneY);
+      if (d <= goodHalf + 20 && d < minNearDist) { minNearDist = d; nearBomb = b; }
+    }
+    S.player.dir = dx;
+    triggerBombLordMiss(nearBomb, W / 2 + dx * BOMB_LORD_CFG.laneOffset);
+    return;
+  }
+
+  // 2) Twin Slime King
   if (boss.phase === 'PARRY') {
     if (boss.telegraphTimer > 0) {
       if (dx === boss.attackDir) {
@@ -134,10 +360,140 @@ function handleBossInput(dx) {
   }
 }
 
+function updateBossFight(dt) {
+  boss.timeLeft -= dt;
+  if (boss.stunTimer > 0) boss.stunTimer = Math.max(0, boss.stunTimer - dt);
+  if (boss.whiteFlash > 0) boss.whiteFlash--;
+  if (boss.hurtShake > 0) boss.hurtShake--;
+  if (boss.lightningBoltTimer > 0) boss.lightningBoltTimer--;
+  if (S.feverTimer > 0) S.feverTimer = Math.max(0, S.feverTimer - dt);
+
+  if (boss.type === 'iron_giant') {
+    if (boss.guardTimer > 0) {
+      boss.guardTimer -= dt;
+      if (boss.guardTimer <= 0) {
+        boss.guardSide = 0; boss.guardTimer = 0; boss.guardCooldown = rollGuardCooldown();
+      }
+    } else if (boss.guardWarnTimer > 0) {
+      boss.guardWarnTimer -= dt;
+      if (boss.guardWarnTimer <= 0) {
+        boss.guardSide = boss.guardWarnSide;
+        boss.guardWarnSide = 0;
+        boss.guardWarnTimer = 0;
+        boss.guardTimer = IRON_GIANT_CFG.guardDur;
+        SFX.clang();
+        S.cam.shake = Math.max(S.cam.shake, 4);
+        PixelFX.burst(W / 2 + boss.guardSide * 76, 255, 10, [PAL.white, PAL.steelMid, PAL.cyanMid], -1.0);
+      }
+    } else {
+      boss.guardCooldown -= dt;
+      if (boss.guardCooldown <= 0) {
+        boss.guardWarnSide = Math.random() < 0.5 ? -1 : 1;
+        boss.guardWarnTimer = IRON_GIANT_CFG.guardWarnDur;
+        SFX.shieldWarn();
+      }
+    }
+  } else if (boss.type === 'bomb_lord') {
+    if (boss.throwAnimTimer > 0) boss.throwAnimTimer = Math.max(0, boss.throwAnimTimer - dt);
+    if (boss.zoneFlashL > 0) boss.zoneFlashL--;
+    if (boss.zoneFlashR > 0) boss.zoneFlashR--;
+
+    if (boss.queuedThrow) {
+      boss.queuedThrow.delay -= dt;
+      if (boss.queuedThrow.delay <= 0) {
+        const nextLane = boss.queuedThrow.lane;
+        boss.queuedThrow = null;
+        spawnLordBomb(nextLane);
+        boss.throwCooldown = BOMB_LORD_CFG.throwIntervalAfterDouble;
+      }
+    } else {
+      boss.throwCooldown -= dt;
+      if (boss.throwCooldown <= 0) {
+        const lane = Math.random() < 0.5 ? -1 : 1;
+        if (boss.enraged && boss.doubleToggle) {
+          boss.doubleToggle = Math.random() < 0.65;
+          spawnLordBomb(lane);
+          boss.queuedThrow = { lane: -lane, delay: BOMB_LORD_CFG.doubleThrowGap };
+        } else {
+          if (boss.enraged) boss.doubleToggle = true;
+          spawnLordBomb(lane);
+          boss.throwCooldown = boss.enraged ? BOMB_LORD_CFG.throwIntervalEnrage : BOMB_LORD_CFG.throwIntervalNormal;
+        }
+      }
+    }
+
+    const { goodHalf } = getBombZoneHalf();
+    for (let i = boss.bombs.length - 1; i >= 0; i--) {
+      const b = boss.bombs[i];
+      if (!b) continue;
+      if (S.tickCount % 2 === 0) {
+        b.trail.push({ x: Math.round(b.x), y: Math.round(b.y) });
+        if (b.trail.length > 4) b.trail.shift();
+      }
+      if (b.state === 'incoming') {
+        if (S.feverTimer > 0 && !b.isGold) b.isGold = true;
+        b.y += b.vy * dt;
+        if (b.y > BOMB_LORD_CFG.zoneY + goodHalf + 8) {
+          triggerBombLordMiss(b, b.x);
+          if (boss.hp <= 0) break;
+        }
+      } else {
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.y <= BOMB_LORD_CFG.faceY + 10) {
+          boss.bombs.splice(i, 1);
+          SFX.ko();
+          S.cam.punchY = -4;
+          S.cam.shake = Math.max(S.cam.shake, b.judge === 'PERFECT' ? 8 : 5);
+          const cols = b.isGold
+            ? [PAL.white, PAL.goldHi, PAL.goldMid, PAL.flameMid]
+            : [PAL.white, PAL.flameHi, PAL.flameMid, PAL.trapMid];
+          PixelFX.burst(W / 2, BOMB_LORD_CFG.faceY, b.isGold ? 20 : 14, cols, -1.8);
+          dealBossDamage(b.dmg, b.lane, b.isGold ? '💥 GOLD BOOM!' : '💥 BOOM!', b.isGold ? PAL.goldHi : PAL.flameHi);
+          if (boss.hp <= 0) break;
+        }
+      }
+    }
+  } else {
+    // Twin Slime King
+    if (boss.phase === 'PARRY') {
+      if (boss.telegraphTimer > 0) {
+        boss.telegraphTimer -= dt;
+        if (boss.telegraphTimer <= 0) {
+          if (S.shieldStacks > 0) {
+            S.shieldStacks--; boss.parryCount++; boss.attackPauseTimer = 0.45; SFX.shield();
+            if (boss.parryCount >= 3) { boss.phase = 'GROGGY'; boss.groggyTimer = 3.2; boss.parryCount = 0; }
+            updatePanel();
+          } else {
+            boss.timeLeft = Math.max(0, boss.timeLeft - 1.5); boss.attackPauseTimer = 0.55;
+            S.cam.shake = 8; SFX.hit(); flashBorder(PAL.trapMid, 0.25);
+          }
+        }
+      } else {
+        boss.attackPauseTimer -= dt;
+        if (boss.attackPauseTimer <= 0) { boss.attackDir = Math.random() < 0.5 ? -1 : 1; boss.telegraphTimer = boss.telegraphMax; }
+      }
+    } else {
+      boss.groggyTimer -= dt;
+      if (boss.groggyTimer <= 0) { boss.phase = 'PARRY'; boss.attackPauseTimer = 0.5; }
+    }
+  }
+
+  if (S.player.lungeX !== 0) S.player.lungeX *= 0.65;
+  if (S.player.animTimer > 0 && --S.player.animTimer === 0) S.player.animState = 'IDLE';
+  if (S.player.hitFlash > 0) S.player.hitFlash--;
+  S.cam.punchX *= 0.6; S.cam.punchY *= 0.6;
+  if (S.cam.shake > 0) S.cam.shake = Math.max(0, S.cam.shake - 0.6);
+  PixelFX.update();
+  if (boss.timeLeft <= 0 && boss.hp > 0) finishBossStage('ESCAPE');
+}
+
 function finishBossStage(result) {
   S.state = 'BOSS_OUTRO';
   boss.outroResult = result;
   boss.outroTimer = result === 'WIN' ? 1.1 : 0.9;
+  boss.bombs.length = 0;
+  boss.queuedThrow = null;
   if (result === 'WIN') {
     S.bossKOs++; S.hitStopTimer = 0.25; S.cam.shake = 12; SFX.best(); flashBorder(PAL.goldMid, 0.45);
     PixelFX.burst(W / 2, 260, 30, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.cyanMid], -2.8);
@@ -162,6 +518,194 @@ function exitBossToStairs() {
   updatePanel();
 }
 
+function drawBombSprite(b, ox, oy) {
+  const bx = Math.round(b.x + ox);
+  const by = Math.round(b.y + oy);
+  const isGold = b.isGold || S.feverTimer > 0;
+  const isRef = b.state === 'reflected';
+
+  // 픽셀 궤적 (반투명 금지 -> 팔레트 단계 색상으로 표현)
+  b.trail.forEach((pt, idx) => {
+    const sz = idx < 2 ? 4 : 6;
+    const tc = isRef
+      ? (isGold ? PAL.goldHi : PAL.flameHi)
+      : (isGold ? PAL.goldMid : PAL.bgLight);
+    rect(pt.x + ox - sz / 2, pt.y + oy - sz / 2, sz, sz, tc);
+  });
+
+  // 폭탄 본체 (18x18 픽셀 원형 실루엣, 20색 PAL 엄수)
+  rect(bx - 10, by - 8, 20, 16, PAL.void);
+  rect(bx - 8, by - 10, 16, 20, PAL.void);
+
+  const mainCol = isGold ? PAL.goldMid : PAL.bgMid;
+  const shadeCol = isGold ? PAL.goldBot : PAL.bgDark;
+  const hiCol = isGold ? PAL.white : PAL.steelMid;
+  rect(bx - 8, by - 8, 16, 16, mainCol);
+  rect(bx - 8, by + 2, 16, 6, shadeCol);
+  rect(bx - 5, by - 6, 4, 4, hiCol);
+
+  // 중앙 마크 (황금 폭탄은 밝은 다이아/별, 일반 폭탄은 위험 마크 -> 흑백 명도 검수에서도 구분)
+  if (isGold) {
+    rect(bx - 2, by - 2, 4, 6, PAL.goldHi);
+    rect(bx - 4, by, 8, 2, PAL.goldHi);
+  } else {
+    rect(bx - 4, by - 1, 8, 4, PAL.trapMid);
+    rect(bx - 2, by - 3, 4, 8, PAL.trapMid);
+  }
+
+  // 도화선 캡 + 점멸 불꽃
+  rect(bx - 3, by - 13, 6, 4, PAL.goldBot);
+  const sparkCol = S.tickCount % 4 < 2 ? PAL.white : (isGold ? PAL.cyanMid : PAL.flameMid);
+  rect(bx - 1, by - 17, 4, 4, sparkCol);
+  if (isRef) {
+    // 반사 중 고속 불꽃 테두리 강조
+    rect(bx - 11, by - 2, 3, 6, PAL.white);
+    rect(bx + 8, by - 2, 3, 6, PAL.white);
+  }
+}
+
+function renderBombLordArena(bx, by, wf, ox, oy) {
+  const { goodHalf, perfectHalf } = getBombZoneHalf();
+  const leftX = Math.round(W / 2 - BOMB_LORD_CFG.laneOffset + ox);
+  const rightX = Math.round(W / 2 + BOMB_LORD_CFG.laneOffset + ox);
+  const zoneY = Math.round(BOMB_LORD_CFG.zoneY + oy);
+  const blinkOn = S.tickCount % 10 < 5;
+
+  // 1) 좌/우 투척 레인 레일 + 점멸 타겟 존
+  [-1, 1].forEach((lane) => {
+    const lx = lane === -1 ? leftX : rightX;
+    const hasIncoming = boss.bombs.some((b) => b.state === 'incoming' && b.lane === lane);
+    const inZone = boss.bombs.some(
+      (b) => b.state === 'incoming' && b.lane === lane && Math.abs(b.y - BOMB_LORD_CFG.zoneY) <= goodHalf
+    );
+    const flash = lane === -1 ? boss.zoneFlashL > 0 : boss.zoneFlashR > 0;
+
+    // 수직 레인 가이드 (단색 + 점선 틱, 반투명 없음)
+    rect(lx - 20, 272 + oy, 40, zoneY - (272 + oy) - goodHalf, PAL.bgDark);
+    const railCol = hasIncoming ? (boss.enraged ? PAL.flameMid : PAL.goldMid) : PAL.bgLight;
+    for (let y = 278 + oy; y < zoneY - goodHalf; y += 14) {
+      rect(lx - 20, y, 2, 6, railCol);
+      rect(lx + 18, y, 2, 6, railCol);
+    }
+
+    // 타겟 존 본체
+    const zw = 56;
+    const zh = goodHalf * 2;
+    const zx = lx - zw / 2;
+    const zy = zoneY - goodHalf;
+    const borderCol = flash
+      ? PAL.white
+      : inZone
+        ? (blinkOn ? PAL.limeHi : PAL.white)
+        : S.feverTimer > 0
+          ? (blinkOn ? PAL.goldHi : PAL.flameMid)
+          : (blinkOn ? PAL.cyanMid : PAL.bgLight);
+
+    rect(zx - 3, zy - 3, zw + 6, zh + 6, borderCol);
+    rect(zx, zy, zw, zh, flash ? PAL.goldMid : PAL.bgDark);
+
+    // PERFECT 중앙 밴드
+    const ph = perfectHalf * 2;
+    const py = zoneY - perfectHalf;
+    rect(zx + 2, py, zw - 4, ph, inZone ? PAL.bgMid : PAL.void);
+    rect(zx + 2, zoneY - 2, zw - 4, 4, S.feverTimer > 0 ? PAL.goldHi : (inZone ? PAL.limeHi : PAL.goldMid));
+    // PERFECT 코너 브래킷
+    rect(zx + 2, py, 8, 2, PAL.goldHi);
+    rect(zx + zw - 10, py, 8, 2, PAL.goldHi);
+    rect(zx + 2, py + ph - 2, 8, 2, PAL.goldHi);
+    rect(zx + zw - 10, py + ph - 2, 8, 2, PAL.goldHi);
+
+    // 하단 방향 키 표시 (바닥 금색 라인 아래 깔끔하게 배치)
+    ctx.font = "bold 12px 'Galmuri11', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = inZone ? PAL.limeHi : PAL.stairTop;
+    ctx.fillText(lane === -1 ? '◀' : '▶', lx, Math.max(462 + oy, zy + zh + 16));
+  });
+
+  // 2) 폭탄 고블린 군주 스프라이트 (20색 PAL 엄수)
+  const skin = wf ? PAL.white : (boss.enraged ? PAL.flameMid : PAL.limeMid);
+  const skinShade = wf ? PAL.white : (boss.enraged ? PAL.trapMid : PAL.mintMid);
+  const vest = wf ? PAL.white : PAL.woodDark;
+
+  // 분노 오라 스파크
+  if (boss.enraged && !wf) {
+    const aCol = S.tickCount % 6 < 3 ? PAL.trapMid : PAL.flameHi;
+    rect(bx - 64, by - 76, 128, 6, aCol);
+    rect(bx - 70, by - 56, 6, 44, aCol);
+    rect(bx + 64, by - 56, 6, 44, aCol);
+  }
+
+  // 뾰족 고블린 귀
+  rect(bx - 74, by - 56, 22, 16, PAL.void);
+  rect(bx - 70, by - 52, 18, 10, skin);
+  rect(bx + 52, by - 56, 22, 16, PAL.void);
+  rect(bx + 52, by - 52, 18, 10, skin);
+
+  // 몸통 & 갑옷 조끼
+  rect(bx - 56, by - 26, 112, 62, PAL.void);
+  rect(bx - 52, by - 22, 104, 54, vest);
+  rect(bx - 48, by + 2, 96, 10, PAL.goldBot); // 탄띠 벨트
+  rect(bx - 34, by, 12, 14, PAL.bgLight);     // 탄띠 폭탄 1
+  rect(bx - 6, by, 12, 14, PAL.goldMid);      // 중앙 버클
+  rect(bx + 22, by, 12, 14, PAL.bgLight);     // 탄띠 폭탄 2
+
+  // 머리 (얼굴 — 직선 반사 타격 지점)
+  rect(bx - 46, by - 70, 92, 52, PAL.void);
+  rect(bx - 42, by - 66, 84, 44, skin);
+  rect(bx - 42, by - 34, 84, 12, skinShade);
+
+  // 황금 왕관
+  rect(bx - 34, by - 90, 68, 22, PAL.void);
+  rect(bx - 30, by - 86, 60, 16, PAL.goldMid);
+  rect(bx - 30, by - 94, 12, 10, PAL.goldHi);
+  rect(bx - 6, by - 98, 12, 14, PAL.goldHi);
+  rect(bx + 18, by - 94, 12, 10, PAL.goldHi);
+  rect(bx - 4, by - 82, 8, 8, PAL.trapMid);
+
+  // 눈 & 이빨 (분노 시 붉은 눈)
+  if (!wf) {
+    rect(bx - 28, by - 54, 18, 12, PAL.void);
+    rect(bx + 10, by - 54, 18, 12, PAL.void);
+    const eyeCol = boss.enraged ? PAL.trapMid : PAL.goldHi;
+    rect(bx - 22, by - 50, 8, 6, eyeCol);
+    rect(bx + 14, by - 50, 8, 6, eyeCol);
+    // 찌푸린 눈썹
+    rect(bx - 30, by - 58, 22, 4, PAL.void);
+    rect(bx + 8, by - 58, 22, 4, PAL.void);
+    // 악동 미소 & 송곳니
+    rect(bx - 24, by - 34, 48, 10, PAL.void);
+    rect(bx - 20, by - 34, 8, 6, PAL.white);
+    rect(bx - 4, by - 34, 8, 4, PAL.white);
+    rect(bx + 12, by - 34, 8, 6, PAL.white);
+  }
+
+  // 좌/우 폭탄 투척 손 (투척 시 들어올림 + 발광)
+  const lLift = boss.throwAnimTimer > 0 && boss.throwAnimDir === -1 ? -14 : 0;
+  const rLift = boss.throwAnimTimer > 0 && boss.throwAnimDir === 1 ? -14 : 0;
+  rect(bx - 84, by - 10 + lLift, 32, 32, PAL.void);
+  rect(bx - 80, by - 6 + lLift, 24, 24, lLift < 0 ? PAL.flameHi : skin);
+  rect(bx + 52, by - 10 + rLift, 32, 32, PAL.void);
+  rect(bx + 56, by - 6 + rLift, 24, 24, rLift < 0 ? PAL.flameHi : skin);
+
+  // 3) 날아오는 & 반사되는 폭탄들
+  boss.bombs.forEach((b) => drawBombSprite(b, ox, oy));
+
+  // 4) 상단 안내 바
+  const barBg = S.feverTimer > 0 ? PAL.flameMid : (boss.enraged ? PAL.trapMid : PAL.goldMid);
+  const barFg = (S.feverTimer > 0 || boss.enraged) ? PAL.white : PAL.void;
+  const barText = S.feverTimer > 0
+    ? '🌟 피버! 전 폭탄 황금화 · 타겟 존 1.3배!'
+    : boss.enraged
+      ? '🔥 분노 1.25x! 2연속 폭탄 ◀ / ▶ 킥백!'
+      : '💣 타겟 존에 맞춰 ◀ / ▶ 얼굴로 킥백!';
+  rect(20, 104, W - 40, 24, PAL.void);
+  rect(22, 106, W - 44, 20, barBg);
+  ctx.font = "bold 11px 'Galmuri11', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = barFg;
+  ctx.fillText(barText, W / 2, 120);
+}
+
 function renderBossArena() {
   const ox = Math.round(S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
@@ -181,14 +725,50 @@ function renderBossArena() {
     rect(bx - 32, by - 106, 64, 34, bc);
     rect(bx - 20, by - 92, 40, 8, PAL.void);
     rect(bx - 14, by - 90, 8, 4, PAL.trapMid); rect(bx + 6, by - 90, 8, 4, PAL.trapMid);
-    if (boss.guardSide !== 0) {
-      const gx = bx + boss.guardSide * 76;
-      rect(gx - 20, by - 66, 40, 102, PAL.void);
-      rect(gx - 16, by - 62, 32, 94, PAL.cyanMid);
-      rect(24, 106, W - 48, 24, PAL.goldMid);
-      ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-      ctx.fillText(boss.guardSide === -1 ? '🛡️ 왼쪽 가드! ▶ 오른쪽 연타!' : '🛡️ 오른쪽 가드! ◀ 왼쪽 연타!', W / 2, 122);
+
+    // 0.4초 거대 강철 방패 전개 예고 번쩍임
+    if (boss.guardWarnTimer > 0 && boss.guardWarnSide !== 0) {
+      const wx = bx + boss.guardWarnSide * 78;
+      const blink = S.tickCount % 6 < 3;
+      const wCol = blink ? PAL.white : PAL.goldHi;
+      rect(wx - 24, by - 70, 48, 110, PAL.void);
+      rect(wx - 21, by - 67, 42, 104, blink ? PAL.trapMid : PAL.flameMid);
+      rect(wx - 17, by - 63, 34, 96, wCol);
+      ctx.font = "bold 18px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+      ctx.fillText('!', wx, by - 8);
+      rect(24, 106, W - 48, 24, PAL.flameMid);
+      ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+      ctx.fillText(boss.guardWarnSide === -1 ? '⚠ 왼쪽 강철 방패 예고!' : '⚠ 오른쪽 강철 방패 예고!', W / 2, 122);
     }
+
+    // 전개된 거대 강철 방패 + 열린 약점 방향 표시
+    if (boss.guardSide !== 0) {
+      const gx = bx + boss.guardSide * 78;
+      // 거대 강철 방패 (20색 PAL: void 외곽 + steelMid 몸체 + white 하이라이트 + cyanMid 코어)
+      rect(gx - 25, by - 72, 50, 114, PAL.void);
+      rect(gx - 21, by - 68, 42, 106, PAL.steelMid);
+      rect(gx - 21, by - 68, 42, 8, PAL.white);
+      rect(gx - 15, by - 54, 30, 78, PAL.bgLight);
+      rect(gx - 9, by - 46, 18, 62, PAL.cyanMid);
+      rect(gx - 3, by - 36, 6, 42, PAL.white);
+      // 방패 리벳
+      rect(gx - 19, by - 56, 4, 4, PAL.goldMid); rect(gx + 15, by - 56, 4, 4, PAL.goldMid);
+      rect(gx - 19, by + 26, 4, 4, PAL.goldMid); rect(gx + 15, by + 26, 4, 4, PAL.goldMid);
+
+      // 열린 약점 방향 1.2x 하이라이트
+      const openX = bx - boss.guardSide * 86;
+      const pulseCol = S.tickCount % 8 < 4 ? PAL.limeHi : PAL.goldHi;
+      rect(openX - 24, by - 26, 48, 22, PAL.void);
+      rect(openX - 22, by - 24, 44, 18, pulseCol);
+      ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+      ctx.fillText(boss.guardSide === -1 ? '약점 ▶' : '◀ 약점', openX, by - 11);
+
+      rect(20, 106, W - 40, 24, PAL.goldMid);
+      ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+      ctx.fillText(boss.guardSide === -1 ? '🛡️ 왼쪽 강철 방패! ▶ 오른쪽 약점(1.2x)!' : '🛡️ 오른쪽 강철 방패! ◀ 왼쪽 약점(1.2x)!', W / 2, 122);
+    }
+  } else if (boss.type === 'bomb_lord') {
+    renderBombLordArena(bx, by, wf, ox, oy);
   } else {
     const isG = boss.phase === 'GROGGY';
     const bc = wf ? PAL.white : isG ? PAL.flameHi : PAL.limeMid;
@@ -218,6 +798,13 @@ function renderBossArena() {
 
   if (boss.lightningBoltTimer > 0) rect(bx - 10, 64, 20, by - 40, PAL.cyanMid);
   drawRaymanHero(W / 2 + ox, 444 + oy);
+  if (boss.stunTimer > 0) {
+    const sx = W / 2 + ox + (S.tickCount % 4 < 2 ? -3 : 3);
+    rect(sx - 26, 392 + oy, 52, 14, PAL.void);
+    rect(sx - 24, 394 + oy, 48, 10, PAL.trapMid);
+    ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.fillText('STUN!', sx, 402 + oy);
+  }
   PixelFX.render(ox, oy);
 
   // Boss HUD
@@ -230,8 +817,12 @@ function renderBossArena() {
   rect(12, 42, W - 24, 9, PAL.bgDark);
   rect(12, 42, Math.max(0, Math.round((Math.max(0, boss.timeLeft) / boss.maxTime) * (W - 24))), 9, PAL.cyanMid);
   ctx.textAlign = 'left'; ctx.fillStyle = PAL.white; ctx.fillText(`⏱ ${Math.max(0, boss.timeLeft).toFixed(1)}s`, 12, 65);
-  ctx.textAlign = 'right'; ctx.fillStyle = PAL.cyanMid; ctx.fillText(`🛡️${S.shieldStacks} · HITS ${boss.hitCount}`, W - 12, 65);
+  ctx.textAlign = 'right'; ctx.fillStyle = PAL.cyanMid;
+  const rightHud = boss.type === 'bomb_lord'
+    ? `🛡️${S.shieldStacks} · 킥백 ${boss.kickStreak}연속`
+    : `🛡️${S.shieldStacks} · HITS ${boss.hitCount}`;
+  ctx.fillText(rightHud, W - 12, 65);
   drawBannerAndBorder();
 }
 
-export { boss, exitBossToStairs, finishBossStage, handleBossInput, renderBossArena, startBossStage };
+export { boss, exitBossToStairs, finishBossStage, handleBossInput, renderBossArena, startBossStage, updateBossFight };

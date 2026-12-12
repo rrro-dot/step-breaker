@@ -49,6 +49,12 @@ const SFX = {
   bossWarn() { [220, 165, 220, 165].forEach((f, i) => setTimeout(() => tone(f, 'sawtooth', 0.11, 0.10, f * 0.85), i * 140)); },
   parry() { tone(784, 'square', 0.08, 0.11, 1568); setTimeout(() => tone(1174, 'triangle', 0.10, 0.09, 1760), 35); },
   thunder() { tone(1500, 'sawtooth', 0.13, 0.11, 220); tone(110, 'triangle', 0.18, 0.14, 42); },
+  shieldWarn() { tone(920, 'square', 0.06, 0.07, 1380); setTimeout(() => tone(1380, 'square', 0.06, 0.07, 1100), 90); },
+  bombThrow() { tone(360, 'triangle', 0.08, 0.07, 210); },
+  bombKick() { tone(260, 'square', 0.07, 0.11, 520); tone(140, 'triangle', 0.08, 0.10, 70); },
+  bombPerfect() { tone(587, 'square', 0.07, 0.11, 1174); setTimeout(() => tone(1174, 'triangle', 0.09, 0.10, 1760), 30); },
+  bombExplode() { tone(130, 'sawtooth', 0.16, 0.14, 42); tone(90, 'square', 0.14, 0.10, 40); },
+  goldBomb() { tone(1046, 'square', 0.06, 0.08, 1568); setTimeout(() => tone(1568, 'triangle', 0.08, 0.08, 2093), 40); },
   gameOver() { tone(240, 'sawtooth', 0.14, 0.09, 130); setTimeout(() => tone(130, 'sawtooth', 0.22, 0.09, 55), 120); },
 };
 
