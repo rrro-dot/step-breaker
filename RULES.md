@@ -105,6 +105,7 @@ step-breaker/
 * **ES Module:** `index.html`이 `<script type="module" src="./src/game.js">`로 엔트리만 불러옴. 빌드 도구 없음.
 * **실행:** GitHub Pages 주소 또는 로컬 서버(`python -m http.server` 등)로 확인. `index.html` 더블클릭(file://)으로는 모듈이 차단되어 실행되지 않음.
 * **공유 런 상태 `S`:** 여러 모듈이 읽고 쓰는 런 상태(층수·시간·골드·플레이어·카메라 등)는 `game.js`의 `S` 객체에만 둠 (`S.floor`, `S.timeGauge` …). 다른 모듈의 `let` 변수를 직접 대입하지 말 것(ES Module 규칙상 오류).
+* **렌더 보간:** 로직은 고정 60Hz(`FIXED_DT`), 그리기는 `renderInterpolated()`가 플레이어·카메라·`boss.bombs`·`PixelFX.projectiles`의 `x/y`를 직전↔현재 스텝 사이로 보간함. 새로 움직이는 오브젝트를 추가하면 `forEachInterpObject()`에 등록. 위치를 순간이동시키는 코드(재시작·보스 진입/복귀·번개 돌진 등)를 추가하면 반드시 `requestInterpSnap()` 호출.
 * **폰트 (SIL OFL 1.1, 상업용 무료):** 본문/UI = 수트(`SUIT`), 타이틀·HUD·캔버스 텍스트 = 갈무리(`Galmuri11`, 9px 이하는 `Galmuri7`). 대체 폰트는 `sans-serif`/`monospace`.
 * **오버레이:** 반투명 없이 `PAL.void` 단색 + 픽셀 테두리(`bgLight → void → bgMid`).
 

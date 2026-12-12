@@ -323,6 +323,7 @@ function startGame() {
   ensureStairs();
   S.player = { x: S.stairs[0].x, y: S.stairs[0].y, dir: S.stairs[1].dirFromPrev, animState: 'IDLE', animTimer: 0, stepParity: 0, hitFlash: 0, lungeX: 0 };
   S.cam = { x: S.player.x, y: S.player.y, shake: 0, punchX: 0, punchY: 0 };
+  requestInterpSnap(); // 재시작
 
   S.state = 'PLAYING';
   startOverlay.classList.add('hidden');
@@ -355,6 +356,7 @@ function triggerManualLightningDash() {
   S.crumbleTimer = 0;
   S.showNextArrowHighlight = false;
   S.state = 'AUTO_MOVE';
+  requestInterpSnap(); // 번개 돌진 시작
   S.autoMove.remaining = getWarpSteps();
   S.autoMove.timer = 0.02; S.autoMove.stepIdx = 0;
   S.hitStopTimer = LIGHTNING_CFG.startHitStop;
@@ -830,6 +832,7 @@ function updateFixed(dt) {
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
+        requestInterpSnap(); // 번개 돌진 한 칸 이동
         SFX.step(S.combo + S.autoMove.stepIdx);
         S.autoMove.stepIdx++; S.autoMove.remaining--;
       } else S.autoMove.remaining = 0;
@@ -1366,14 +1369,60 @@ document.getElementById('btnResetBalance').addEventListener('click', () => {
 // =====================================================================
 // 16. MAIN LOOP
 // =====================================================================
+// ---------------------------------------------------------------------
+// 렌더 보간 — 로직은 고정 60Hz, 그리기는 화면 주사율(90·120·144Hz)에 맞춰
+// 직전 스텝(prev)과 현재 스텝(curr) 사이를 선형 보간해서 끊김을 없앤다.
+// 대상: 플레이어, 카메라, 보스 폭탄(boss.bombs), 이펙트 투사체(PixelFX.projectiles)
+// 위치가 급변하는 순간(재시작·보스 진입/복귀·번개 돌진)은 requestInterpSnap()으로 prev = curr 스냅.
+// ---------------------------------------------------------------------
+const INTERP_SNAP_DIST = STEP_X * 3; // 한 고정 스텝에 이보다 크게 움직이면 순간이동으로 보고 보간하지 않음
+const interp = { snap: true, px: 0, py: 0, cx: 0, cy: 0 };
+
+function requestInterpSnap() { interp.snap = true; }
+
+function forEachInterpObject(fn) {
+  for (const b of boss.bombs) fn(b);
+  for (const pr of PixelFX.projectiles) fn(pr);
+}
+
+function captureInterpPrev() {
+  interp.px = S.player.x; interp.py = S.player.y;
+  interp.cx = S.cam.x; interp.cy = S.cam.y;
+  forEachInterpObject((o) => { o.prevX = o.x; o.prevY = o.y; });
+}
+
+function lerpOrSnap(prev, curr, a) {
+  return Math.abs(curr - prev) > INTERP_SNAP_DIST ? curr : prev + (curr - prev) * a;
+}
+
+function renderInterpolated(a) {
+  const p = S.player, c = S.cam;
+  const px = p.x, py = p.y, cx = c.x, cy = c.y;
+  p.x = lerpOrSnap(interp.px, px, a); p.y = lerpOrSnap(interp.py, py, a);
+  c.x = lerpOrSnap(interp.cx, cx, a); c.y = lerpOrSnap(interp.cy, cy, a);
+  const saved = [];
+  forEachInterpObject((o) => {
+    if (o.prevX === undefined) return; // 이번 스텝에 새로 생긴 객체는 현재 위치 그대로
+    saved.push(o, o.x, o.y);
+    o.x = lerpOrSnap(o.prevX, o.x, a); o.y = lerpOrSnap(o.prevY, o.y, a);
+  });
+  try {
+    render();
+  } finally {
+    p.x = px; p.y = py; c.x = cx; c.y = cy;
+    for (let i = 0; i < saved.length; i += 3) { saved[i].x = saved[i + 1]; saved[i].y = saved[i + 2]; }
+  }
+}
+
 let lastTime = 0, acc = 0;
 function loop(ts) {
   if (!lastTime) lastTime = ts;
   let dt = Math.min(0.1, (ts - lastTime) / 1000);
   lastTime = ts;
   acc += dt;
-  while (acc >= FIXED_DT) { updateFixed(FIXED_DT); acc -= FIXED_DT; }
-  render();
+  while (acc >= FIXED_DT) { captureInterpPrev(); updateFixed(FIXED_DT); acc -= FIXED_DT; }
+  if (interp.snap) { captureInterpPrev(); interp.snap = false; }
+  renderInterpolated(acc / FIXED_DT);
   requestAnimationFrame(loop);
 }
 
@@ -1387,6 +1436,7 @@ updatePanel();
 requestAnimationFrame(loop);
 
 export {
+  requestInterpSnap,
   LIGHTNING_HUD_RECT,
   clearPendingDir,
   dispatchDirInput,

@@ -3,7 +3,7 @@ import { H, PAL, W, ctx, rect } from './palette.js';
 import { BOSS_CUTIN_DUR, BOSS_INTERVAL, BOMB_LORD_CFG, IRON_GIANT_CFG, getGoldMult } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
-import { S, clearPendingDir, drawFeverFrame, drawShieldShards, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel } from './game.js';
+import { S, clearPendingDir, drawFeverFrame, drawShieldShards, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
 
 let boss = {
   type: 'iron_giant', name: '', introSub: '', hp: 28, maxHp: 28, timeLeft: 11, maxTime: 11,
@@ -80,6 +80,7 @@ function startBossStage(bossType) {
 
   S.autoMove.remaining = 0; S.crumbleTimer = 0; S.hitStopTimer = 0; S.banner.timer = 0; PixelFX.clear();
   S.state = 'BOSS_INTRO';
+  requestInterpSnap(); // 보스 진입
   SFX.bossWarn();
   flashBorder(PAL.trapMid, BOSS_CUTIN_DUR);
   updatePanel();
@@ -507,6 +508,7 @@ function finishBossStage(result) {
 }
 
 function exitBossToStairs() {
+  requestInterpSnap(); // 보스 → 계단 복귀
   while (S.nextBossFloor <= S.floor) S.nextBossFloor += BOSS_INTERVAL;
   PixelFX.clear();
   S.landingInputGrace = 0.5; S.landingTimerGrace = 0.5; S.showNextArrowHighlight = true;
