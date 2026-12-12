@@ -65,6 +65,15 @@ const SFX = {
   bossWarn() { [220, 165, 220, 165].forEach((f, i) => setTimeout(() => tone(f, 'sawtooth', 0.11, 0.10, f * 0.85), i * 140)); },
   parry() { tone(784, 'square', 0.08, 0.11, 1568); setTimeout(() => tone(1174, 'triangle', 0.10, 0.09, 1760), 35); },
   thunder() { tone(1500, 'sawtooth', 0.13, 0.11, 220); tone(110, 'triangle', 0.18, 0.14, 42); },
+  lightningReady() {
+    [523, 784, 1046, 1568].forEach((f, i) => setTimeout(() => tone(f, 'square', 0.06, 0.08, f * 1.06), i * 32));
+  },
+  bossStepWarn(rem) {
+    const step = Math.max(0, Math.min(5, 5 - (rem || 1)));
+    const f = 440 + step * 85;
+    tone(f, 'square', 0.065, 0.09, f * 0.92);
+    tone(f * 0.5, 'sawtooth', 0.07, 0.06, f * 0.45);
+  },
   dashEnd() { tone(180, 'triangle', 0.11, 0.14, 58); setTimeout(() => tone(880, 'square', 0.07, 0.08, 1320), 25); },
   shieldWarn() { tone(920, 'square', 0.06, 0.07, 1380); setTimeout(() => tone(1380, 'square', 0.06, 0.07, 1100), 90); },
   bombThrow() { tone(360, 'triangle', 0.08, 0.07, 210); },

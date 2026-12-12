@@ -1,6 +1,31 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { BOSS_INTERVAL, FORK_INTERVAL, FORK_OFFSET, SHOP_FIRST, SHOP_INTERVAL, CRUMBLE_LIMIT, FIXED_DT, LIGHTNING_CFG, LIGHTNING_COMBO_STEP, NORMAL_STAIR_HIT, SHIELD_SAVE_CFG, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
+import {
+  BOSS_APPROACH_STEPS,
+  BOSS_INTERVAL,
+  CRUMBLE_LIMIT,
+  FIXED_DT,
+  FORK_INTERVAL,
+  FORK_OFFSET,
+  LIGHTNING_CFG,
+  NORMAL_STAIR_HIT,
+  PATTERN_CHUNK_CFG,
+  SHIELD_SAVE_CFG,
+  SHOP_FIRST,
+  SHOP_INTERVAL,
+  SKILL_POOL,
+  STEP_X,
+  STEP_Y,
+  balance,
+  getBossTypeForFloor,
+  getDrainPerSec,
+  getGoldMult,
+  getPatternChunkChance,
+  getRecoveryPerStep,
+  getWarpSteps,
+  isBossApproachFloor,
+  pickPatternChunk,
+} from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStage, updateBossFight } from './boss.js';
@@ -10,6 +35,7 @@ import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStag
 // ---------------------------------------------------------------------
 export const S = {};
 
+const gameCanvas = document.getElementById('gameCanvas');
 const viewportWrap = document.getElementById('viewportWrap');
 const startOverlay = document.getElementById('startOverlay');
 const shopOverlay = document.getElementById('shopOverlay');
@@ -29,6 +55,9 @@ const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
+// HUD 번개 READY 터치 영역 (360×640 내부 좌표)
+const LIGHTNING_HUD_RECT = { x: 224, y: 64, w: 124, h: 22 };
+
 // =====================================================================
 // 6. GAME STATE
 // =====================================================================
@@ -39,6 +68,8 @@ S.bestFloor = 0;
 try { S.bestFloor = parseInt(localStorage.getItem('step_breaker_v91_best') || '0', 10) || 0; } catch (e) {}
 
 S.stairs = [];
+S.stairChunk = null;
+S.chunkCooldown = 0;
 S.floor = 0;
 S.combo = 0;
 S.maxCombo = 0;
@@ -48,6 +79,9 @@ S.bossKOs = 0;
 S.timeGauge = 100;
 S.feverGauge = 0;
 S.feverTimer = 0;
+S.lightningGauge = 0;
+S.lightningReadyNotified = false;
+S.lastBossCountdown = 0;
 S.hasStartedClimbing = false;
 S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
 S.flagPassed = false;
@@ -85,8 +119,23 @@ S.cam = { x: 0, y: 0, shake: 0, punchX: 0, punchY: 0 };
 S.hitStopTimer = 0;
 S.tickCount = 0;
 
+// 80ms 동시 입력(◀+▶) 버퍼 (번개 게이지 100%일 때만 활성화해 오입력 실수 판정 차단)
+let pendingDir = 0;
+let pendingDirTimer = null;
+let pendingDirTime = 0;
+const heldDirs = { left: false, right: false };
+
+function clearPendingDir() {
+  if (pendingDirTimer !== null) {
+    clearTimeout(pendingDirTimer);
+    pendingDirTimer = null;
+  }
+  pendingDir = 0;
+  pendingDirTime = 0;
+}
+
 // =====================================================================
-// 7. HELPERS & STAIR GENERATION
+// 7. HELPERS & STAIR GENERATION (PATTERN CHUNKS + BOSS APPROACH CARPET)
 // =====================================================================
 function showBanner(text, sub, bg, fg, dur = 1.2) {
   S.banner.text = text; S.banner.sub = sub || ''; S.banner.bg = bg; S.banner.fg = fg; S.banner.timer = dur;
@@ -101,24 +150,85 @@ function makeEnemy(kind, hp) {
 }
 
 function createStair(idx) {
-  if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false };
+  if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false, pattern: null };
   const prev = S.stairs[idx - 1];
 
+  // 갈림길 (패턴 청크 중단)
   if (idx % FORK_INTERVAL === FORK_OFFSET) {
+    S.stairChunk = null;
     return {
       index: idx, x: prev.x - STEP_X, leftX: prev.x - STEP_X, rightX: prev.x + STEP_X,
-      y: prev.y - STEP_Y, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false,
+      y: prev.y - STEP_Y, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false, pattern: null,
     };
   }
 
+  // 보스 5계단 전 특수 계단 (어두운 철제 프레임 + 붉은 카펫, 적·붕괴 없음)
+  if (isBossApproachFloor(idx)) {
+    S.stairChunk = null;
+    let dir = prev.dirFromPrev;
+    if (Math.random() < 0.35) dir = -dir;
+    if (prev.x > STEP_X * 3) dir = -1;
+    if (prev.x < -STEP_X * 3) dir = 1;
+    return {
+      index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir,
+      type: 'boss_carpet', crack: 0, enemy: null, hourglass: false, pattern: null,
+    };
+  }
+
+  const isShopFloor = idx >= SHOP_FIRST && (idx - SHOP_FIRST) % SHOP_INTERVAL === 0;
+  if (isShopFloor) S.stairChunk = null;
+
+  // 패턴 청크 생성기 (좌/우 직선 질주, 지그재그, 더블 스텝, 몬스터 러시)
+  let patternKind = null;
   let dir = prev.dirFromPrev;
-  if (Math.random() < (idx < 6 ? 0.34 : 0.46)) dir = -dir;
-  if (prev.x > STEP_X * 4) dir = -1;
-  if (prev.x < -STEP_X * 4) dir = 1;
+  let chunkForceEnemy = false;
+
+  if (!isShopFloor && idx >= PATTERN_CHUNK_CFG.startFloor && prev.type !== 'fork') {
+    if (!S.stairChunk) {
+      if (S.chunkCooldown > 0) {
+        S.chunkCooldown--;
+      } else if (Math.random() < getPatternChunkChance(idx)) {
+        const picked = pickPatternChunk(idx);
+        const inwardDir = prev.x >= STEP_X ? -1 : (prev.x <= -STEP_X ? 1 : (Math.random() < 0.5 ? -1 : 1));
+        S.stairChunk = { kind: picked.kind, total: picked.len, step: 0, dir: inwardDir };
+      }
+    }
+
+    if (S.stairChunk) {
+      const ch = S.stairChunk;
+      patternKind = ch.kind;
+      const k = ch.step;
+      if (ch.kind === 'straight') {
+        dir = ch.dir;
+      } else if (ch.kind === 'zigzag') {
+        dir = k % 2 === 0 ? ch.dir : -ch.dir;
+      } else if (ch.kind === 'double') {
+        dir = Math.floor(k / 2) % 2 === 0 ? ch.dir : -ch.dir;
+      } else if (ch.kind === 'rush') {
+        if (Math.random() < 0.38) dir = -dir;
+        if (prev.x > STEP_X * 4) dir = -1;
+        if (prev.x < -STEP_X * 4) dir = 1;
+        chunkForceEnemy = true;
+      }
+      ch.step++;
+      if (ch.step >= ch.total) {
+        S.stairChunk = null;
+        const span = PATTERN_CHUNK_CFG.maxCooldown - PATTERN_CHUNK_CFG.minCooldown + 1;
+        S.chunkCooldown = PATTERN_CHUNK_CFG.minCooldown + Math.floor(Math.random() * span);
+      }
+    }
+  }
+
+  // 일반 랜덤 구간 방향 결정 및 좌우 경계 보정
+  if (!patternKind) {
+    if (Math.random() < (idx < 6 ? 0.34 : 0.46)) dir = -dir;
+    if (prev.x > STEP_X * 4) dir = -1;
+    if (prev.x < -STEP_X * 4) dir = 1;
+  }
 
   let type = 'normal';
-  if (idx >= SHOP_FIRST && (idx - SHOP_FIRST) % SHOP_INTERVAL === 0) type = 'gold'; // 상점 층 황금 계단
-  else if (idx !== 4 && idx !== 7 && idx !== 11 && prev.type !== 'fork') {
+  if (isShopFloor) type = 'gold'; // 상점 층 황금 계단
+  else if (!chunkForceEnemy && idx !== 4 && idx !== 7 && idx !== 11 && prev.type !== 'fork') {
     const r = Math.random();
     const crumbleP = S.forkSafeFloors > 0 ? 0 : (idx >= 16 ? 0.12 : 0);
     if (r < crumbleP) type = 'crumble';
@@ -129,7 +239,14 @@ function createStair(idx) {
   if (idx === 4) enemy = makeEnemy('crate', 1);
   else if (idx === 7) enemy = makeEnemy('slime', 1);
   else if (idx === 11) enemy = makeEnemy('goblin', 2);
-  else if (idx >= 14 && type === 'normal' && prev.type !== 'fork' && !prev.enemy) {
+  else if (chunkForceEnemy) {
+    // 몬스터 러시: 3~5계단 연속 적 배치 (초반 1-Hit 위주, 고층은 2-Hit 혼합)
+    const heavyP = idx < PATTERN_CHUNK_CFG.highFloorHeavyThreshold
+      ? (idx >= 14 ? 0.12 : 0)
+      : Math.min(0.55, 0.30 + (idx - PATTERN_CHUNK_CFG.highFloorHeavyThreshold) * 0.0035);
+    if (Math.random() < heavyP) enemy = makeEnemy('goblin', 2);
+    else enemy = makeEnemy(Math.random() < 0.5 ? 'slime' : 'crate', 1);
+  } else if (idx >= 14 && type === 'normal' && prev.type !== 'fork' && !prev.enemy) {
     const er = Math.random();
     if (er < 0.09) enemy = makeEnemy('goblin', 2);
     else if (er < 0.18) enemy = makeEnemy('slime', 1);
@@ -143,7 +260,7 @@ function createStair(idx) {
     S.nextHourglassFloor = idx + 10 + Math.floor(Math.random() * 5);
   }
 
-  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir, type, crack: 0, enemy, hourglass };
+  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir, type, crack: 0, enemy, hourglass, pattern: patternKind };
 }
 
 function ensureStairs() {
@@ -158,8 +275,10 @@ function reanchorAfterFork(forkIdx, chosenX) {
       cur.leftX = prev.x - STEP_X; cur.rightX = prev.x + STEP_X; cur.x = cur.leftX;
     } else {
       let dir = cur.dirFromPrev;
-      if (prev.x > STEP_X * 4) dir = -1;
-      if (prev.x < -STEP_X * 4) dir = 1;
+      if (!cur.pattern) {
+        if (prev.x > STEP_X * 4) dir = -1;
+        if (prev.x < -STEP_X * 4) dir = 1;
+      }
       cur.dirFromPrev = dir; cur.x = prev.x + dir * STEP_X;
     }
   }
@@ -170,12 +289,18 @@ function reanchorAfterFork(forkIdx, chosenX) {
 // =====================================================================
 function startGame() {
   ensureAudio();
+  clearPendingDir();
+  heldDirs.left = false; heldDirs.right = false;
   S.stairs = [];
+  S.stairChunk = null; S.chunkCooldown = 0;
   S.floor = 0; S.combo = 0; S.maxCombo = 0; S.kickKOs = 0; S.bossKOs = 0;
   S.gold = S.selectedTrait === 'midas' ? 50 : 0;
   S.timeGauge = 100;
   S.feverGauge = S.selectedTrait === 'speed' ? 40 : 0;
   S.feverTimer = 0;
+  S.lightningGauge = 0;
+  S.lightningReadyNotified = false;
+  S.lastBossCountdown = 0;
   S.hasStartedClimbing = false;
 
   S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
@@ -209,6 +334,49 @@ function startGame() {
 // =====================================================================
 // 9. COMBAT (1-HIT NAKED vs 2-HIT ARMORED + 4 HIT REACTIONS)
 // =====================================================================
+function addLightningCharge(amount) {
+  if (S.state === 'AUTO_MOVE' || S.lightningGauge >= LIGHTNING_CFG.chargeMax) return;
+  const mult = 1 + S.builds.lightning * 0.25;
+  const prev = S.lightningGauge;
+  S.lightningGauge = Math.min(LIGHTNING_CFG.chargeMax, S.lightningGauge + amount * mult);
+  if (prev < LIGHTNING_CFG.chargeMax && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+    S.lightningReadyNotified = true;
+    SFX.lightningReady();
+    flashBorder(PAL.goldHi, 0.22);
+    PixelFX.text(S.player.x, S.player.y - 46, '⚡ READY!', PAL.goldHi, true);
+  }
+}
+
+function triggerManualLightningDash() {
+  if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return false;
+  clearPendingDir();
+  S.lightningGauge = 0;
+  S.lightningReadyNotified = false;
+  S.crumbleTimer = 0;
+  S.showNextArrowHighlight = false;
+  S.state = 'AUTO_MOVE';
+  S.autoMove.remaining = getWarpSteps();
+  S.autoMove.timer = 0.02; S.autoMove.stepIdx = 0;
+  S.hitStopTimer = LIGHTNING_CFG.startHitStop;
+  S.lightningFlashFrames = LIGHTNING_CFG.startFlashFrames;
+  S.lightningBolt = {
+    timer: LIGHTNING_CFG.boltFrames,
+    x: S.player.x,
+    y: S.player.y - 14,
+    offsets: [-18, 16, -14, 18, -10, 12, -6, 0],
+  };
+  S.cam.shake = 10;
+  SFX.thunder();
+  flashBorder(PAL.goldHi, 0.30);
+  PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
+  PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
+  PixelFX.text(S.player.x, S.player.y - 44, '⚡ THUNDER DASH!', PAL.goldHi, true);
+  showBanner('⚡ THUNDER DASH!', `전방 ${S.autoMove.remaining}칸 연쇄 번개 돌진!`, PAL.goldHi, PAL.void, 0.95);
+  ensureStairs();
+  updatePanel();
+  return true;
+}
+
 function grantEnemyKORewards(kind, x, y, dx, wasHeavy) {
   S.kickKOs++;
   const gGain = Math.round((wasHeavy ? 25 : 10) * getGoldMult());
@@ -221,6 +389,7 @@ function grantEnemyKORewards(kind, x, y, dx, wasHeavy) {
   }
   S.timeGauge = Math.min(100, S.timeGauge + tBonus);
   if (S.feverTimer <= 0) S.feverGauge = Math.min(100, S.feverGauge + fBonus);
+  addLightningCharge(wasHeavy ? LIGHTNING_CFG.chargePerHeavyKill : LIGHTNING_CFG.chargePerKill);
 
   PixelFX.flyEnemy(x, y, dx, kind);
   PixelFX.burst(x, y - 14, 14, [PAL.white, PAL.goldHi, PAL.flameMid], -2.2);
@@ -501,31 +670,21 @@ function advanceOneStep(stair, isFork) {
     PixelFX.ring(S.player.x, S.player.y - 12, 60, [PAL.cyanMid, PAL.white]);
   }
 
-  // Lightning Dash (every LIGHTNING_COMBO_STEP = 20 combo)
-  if (S.builds.lightning > 0 && S.combo > 0 && S.combo % LIGHTNING_COMBO_STEP === 0) {
-    S.state = 'AUTO_MOVE';
-    S.autoMove.remaining = getWarpSteps();
-    S.autoMove.timer = 0.02; S.autoMove.stepIdx = 0;
-    S.hitStopTimer = LIGHTNING_CFG.startHitStop;
-    S.lightningFlashFrames = LIGHTNING_CFG.startFlashFrames;
-    S.lightningBolt = {
-      timer: LIGHTNING_CFG.boltFrames,
-      x: S.player.x,
-      y: S.player.y - 14,
-      offsets: [-18, 16, -14, 18, -10, 12, -6, 0],
-    };
-    S.cam.shake = 10;
-    SFX.thunder();
-    flashBorder(PAL.goldHi, 0.30);
-    PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
-    PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
-    PixelFX.text(S.player.x, S.player.y - 44, '⚡ THUNDER DASH!', PAL.goldHi, true);
-    showBanner('⚡ THUNDER DASH!', `전방 ${S.autoMove.remaining}칸 연쇄 번개 돌진!`, PAL.goldHi, PAL.void, 0.95);
-    ensureStairs(); updatePanel(); return;
+  // Lightning Gauge Charge (수동 발동 전용 — 20콤보 자동 발동 제거)
+  addLightningCharge(LIGHTNING_CFG.chargePerStep);
+
+  // 보스 5계단 전 카운트다운 경고 비프 (BOSS IN 5 → 1)
+  const remBoss = S.nextBossFloor - S.floor;
+  if (remBoss >= 1 && remBoss <= BOSS_APPROACH_STEPS && remBoss !== S.lastBossCountdown) {
+    S.lastBossCountdown = remBoss;
+    SFX.bossStepWarn(remBoss);
+    flashBorder(PAL.trapMid, 0.16);
   }
 
-  // 100F Independent Boss Stage (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환)
+  // Boss Floor Reached (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환, 0.6초 WARNING!! 컷인 후 시작)
   if (S.floor >= S.nextBossFloor) {
+    clearPendingDir();
+    S.lastBossCountdown = 0;
     const bType = getBossTypeForFloor(S.nextBossFloor);
     S.nextBossFloor += BOSS_INTERVAL;
     ensureStairs();
@@ -533,7 +692,7 @@ function advanceOneStep(stair, isFork) {
     return;
   }
 
-  // 30F Safe Zone Shop
+  // Safe Zone Shop
   if (S.floor >= S.nextShopFloor) {
     S.nextShopFloor += SHOP_INTERVAL;
     S.isBossShop = false;
@@ -564,6 +723,7 @@ function updateShopRefillUI() {
 }
 
 function openShop() {
+  clearPendingDir();
   S.state = 'SHOP'; S.shopRefillUsed = false;
   document.getElementById('shopTitle').textContent = S.isBossShop ? `👑 보스 격파 보상 상점 (${S.floor}F)` : `${S.floor}층 안전 지대`;
   updateShopRefillUI();
@@ -602,6 +762,7 @@ function pickSkill(id) {
 }
 
 function triggerGameOver(reason) {
+  clearPendingDir();
   S.state = 'GAMEOVER'; S.gameOverLockout = 0.25; SFX.gameOver();
   if (S.floor > S.bestFloor) {
     S.bestFloor = S.floor;
@@ -872,6 +1033,95 @@ function drawShieldHUD() {
   }
 }
 
+function drawBossCarpetStair(s, ox, oy, isNext) {
+  const sx = Math.round(ox + s.x);
+  const sy = Math.round(oy + s.y);
+  // 어두운 철제 프레임 + 철제 리벳 브래킷 (20색 PAL 엄수)
+  rect(sx - 25, sy - 2, 50, 19, isNext ? PAL.goldHi : PAL.void);
+  rect(sx - 23, sy, 46, 15, PAL.bgDark);
+  rect(sx - 23, sy + 9, 46, 6, PAL.void);
+  // 좌우 철제 프레임 기둥 & 리벳
+  rect(sx - 23, sy, 5, 15, PAL.bgMid);
+  rect(sx + 18, sy, 5, 15, PAL.bgMid);
+  rect(sx - 22, sy + 2, 3, 3, PAL.steelMid);
+  rect(sx + 19, sy + 2, 3, 3, PAL.steelMid);
+  rect(sx - 22, sy + 10, 3, 3, PAL.steelMid);
+  rect(sx + 19, sy + 10, 3, 3, PAL.steelMid);
+  // 붉은 카펫 상판 + 황금 테두리 트림
+  rect(sx - 18, sy, 36, 7, PAL.trapMid);
+  rect(sx - 16, sy + 7, 32, 4, PAL.trapBot);
+  rect(sx - 18, sy, 2, 11, PAL.goldMid);
+  rect(sx + 16, sy, 2, 11, PAL.goldMid);
+  rect(sx - 16, sy, 32, 2, PAL.goldHi);
+
+  if (s.index === S.targetFlagFloor) {
+    rect(sx + 18, sy - 28, 2, 28, PAL.white);
+    rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
+    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
+    ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
+  }
+  if (isNext) {
+    const arrow = s.dirFromPrev === -1 ? '◀' : '▶';
+    const ay = sy - 8;
+    if (S.showNextArrowHighlight) {
+      rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
+      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
+    } else {
+      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi; ctx.fillText(arrow, sx, ay);
+    }
+  }
+}
+
+function drawLightningHUD() {
+  const { x, y, w, h } = LIGHTNING_HUD_RECT;
+  const ready = S.lightningGauge >= LIGHTNING_CFG.chargeMax;
+  if (ready) {
+    const blink = S.tickCount % 12 < 6;
+    rect(x - 2, y - 2, w + 4, h + 4, PAL.void);
+    rect(x - 1, y - 1, w + 2, h + 2, blink ? PAL.white : PAL.goldHi);
+    rect(x + 1, y + 1, w - 2, h - 2, blink ? PAL.goldMid : PAL.flameHi);
+    rect(x + 2, y + 2, w - 4, 2, PAL.white);
+    ctx.font = "900 11px 'Galmuri11', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PAL.void;
+    ctx.fillText('⚡ READY!', x + w / 2, y + 15);
+  } else {
+    rect(x, y, w, h, PAL.void);
+    rect(x + 2, y + 2, w - 4, h - 4, PAL.bgDark);
+    const fillW = Math.round((Math.min(100, S.lightningGauge) / 100) * (w - 4));
+    if (fillW > 0) {
+      rect(x + 2, y + 2, fillW, h - 4, PAL.cyanMid);
+      rect(x + 2, y + 2, fillW, 3, PAL.white);
+    }
+    ctx.font = "bold 9px 'Galmuri7', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PAL.void;
+    ctx.fillText(`⚡ ${Math.floor(S.lightningGauge)}%`, x + w / 2 + 1, y + 14);
+    ctx.fillStyle = PAL.white;
+    ctx.fillText(`⚡ ${Math.floor(S.lightningGauge)}%`, x + w / 2, y + 13);
+  }
+}
+
+function drawBossCountdownBanner() {
+  if (S.state !== 'PLAYING' && S.state !== 'AUTO_MOVE') return;
+  const rem = S.nextBossFloor - S.floor;
+  if (rem < 1 || rem > BOSS_APPROACH_STEPS) return;
+  const blink = S.tickCount % 10 < 5;
+  const bw = 228;
+  const bx = Math.round((W - bw) / 2);
+  const by = S.feverTimer > 0 ? 124 : 94;
+  rect(bx - 3, by - 3, bw + 6, 30, PAL.void);
+  rect(bx, by, bw, 24, blink ? PAL.trapMid : PAL.trapBot);
+  rect(bx + 2, by + 2, bw - 4, 2, blink ? PAL.white : PAL.goldHi);
+  rect(bx + 2, by + 20, bw - 4, 2, PAL.goldMid);
+  ctx.font = "900 13px 'Galmuri11', monospace";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.void;
+  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2 + 1, by + 18);
+  ctx.fillStyle = blink ? PAL.white : PAL.goldHi;
+  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2, by + 17);
+}
+
 function render() {
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
@@ -882,10 +1132,12 @@ function render() {
   const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(H * 0.68 - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
-  const isTele = S.builds.lightning > 0 && S.state === 'PLAYING' && (S.combo % LIGHTNING_COMBO_STEP === LIGHTNING_COMBO_STEP - 1);
-  const wSteps = S.builds.lightning > 0 ? getWarpSteps() : 0;
+  const isTele = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
+  const wSteps = getWarpSteps();
   for (let i = Math.max(0, S.floor - 10); i <= Math.min(S.stairs.length - 1, S.floor + 22); i++) {
-    drawStair(S.stairs[i], ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
+    const st = S.stairs[i];
+    if (st.type === 'boss_carpet') drawBossCarpetStair(st, ox, oy, i === S.floor + 1);
+    else drawStair(st, ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
   }
   S.afterimages.forEach((img) => {
     const ax = ox + img.x, ay = oy + img.y;
@@ -926,7 +1178,9 @@ function render() {
   ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, 51);
 
   drawShieldHUD();
+  drawLightningHUD();
   drawFeverBanner();
+  drawBossCountdownBanner();
   drawBannerAndBorder();
   drawFeverFrame();
 
@@ -939,7 +1193,7 @@ function render() {
 }
 
 // =====================================================================
-// 15. PANEL & INPUT WIRING
+// 15. PANEL & INPUT WIRING (80ms CHORD PRIORITY FOR MANUAL LIGHTNING)
 // =====================================================================
 function updatePanel() {
   document.getElementById('readDrain').textContent = `${getDrainPerSec().toFixed(2)} /s`;
@@ -960,13 +1214,75 @@ btnTestBoss1.addEventListener('click', () => startBossStage('iron_giant'));
 btnTestBoss2.addEventListener('click', () => startBossStage('slime_king'));
 btnTestBoss3.addEventListener('click', () => startBossStage('bomb_lord'));
 
+function flushPendingDir() {
+  const d = pendingDir;
+  clearPendingDir();
+  if (d !== 0 && S.state === 'PLAYING') handleStepInput(d);
+}
+
+// ◀ + ▶ 동시 입력(80ms 이내) 우선 판정: 번개 돌진 발동 시 일반 이동 실수로 판정되지 않도록 분리
+function dispatchDirInput(dx, nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  ensureAudio();
+  if (dx === -1) heldDirs.left = true;
+  else if (dx === 1) heldDirs.right = true;
+
+  if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+    const oppHeld = (dx === -1 && heldDirs.right) || (dx === 1 && heldDirs.left);
+    const oppPending = pendingDir === -dx && (nowMs - pendingDirTime) <= LIGHTNING_CFG.chordWindowMs;
+    if (oppHeld || oppPending) {
+      clearPendingDir();
+      triggerManualLightningDash();
+      return;
+    }
+    if (pendingDir === dx) {
+      flushPendingDir();
+      if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) {
+        if (S.state === 'PLAYING') handleStepInput(dx);
+        return;
+      }
+    }
+    pendingDir = dx;
+    pendingDirTime = nowMs;
+    pendingDirTimer = setTimeout(flushPendingDir, LIGHTNING_CFG.chordWindowMs);
+    return;
+  }
+
+  clearPendingDir();
+  handleStepInput(dx);
+}
+
+function releaseDirInput(dx) {
+  if (dx === -1) heldDirs.left = false;
+  else if (dx === 1) heldDirs.right = false;
+}
+
 function bindDir(el, dx) {
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('pressed'); handleStepInput(dx); });
-  const up = () => el.classList.remove('pressed');
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('pressed'); dispatchDirInput(dx); });
+  const up = () => { el.classList.remove('pressed'); releaseDirInput(dx); };
   el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
 }
 bindDir(btnLeft, -1);
 bindDir(btnRight, 1);
+
+// HUD ⚡ READY! 영역 직접 터치/클릭 발동
+if (gameCanvas && gameCanvas.addEventListener) {
+  gameCanvas.addEventListener('pointerdown', (e) => {
+    if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return;
+    const r = gameCanvas.getBoundingClientRect ? gameCanvas.getBoundingClientRect() : null;
+    if (!r || !r.width || !r.height) return;
+    const cx = ((e.clientX - r.left) / r.width) * W;
+    const cy = ((e.clientY - r.top) / r.height) * H;
+    const pad = 8;
+    if (
+      cx >= LIGHTNING_HUD_RECT.x - pad && cx <= LIGHTNING_HUD_RECT.x + LIGHTNING_HUD_RECT.w + pad &&
+      cy >= LIGHTNING_HUD_RECT.y - pad && cy <= LIGHTNING_HUD_RECT.y + LIGHTNING_HUD_RECT.h + pad
+    ) {
+      e.preventDefault();
+      ensureAudio();
+      triggerManualLightningDash();
+    }
+  });
+}
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
@@ -990,14 +1306,28 @@ window.addEventListener('keydown', (e) => {
     else if (code === 'Digit3' && S.currentShopOffers[2]) pickSkill(S.currentShopOffers[2].id);
     return;
   }
+  if (S.state === 'PLAYING' && code === 'Space' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+    ensureAudio();
+    triggerManualLightningDash();
+    return;
+  }
   if (S.state === 'PLAYING' || S.state === 'BOSS_FIGHT') {
     if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') {
-      btnLeft.classList.add('pressed'); handleStepInput(-1); setTimeout(() => btnLeft.classList.remove('pressed'), 60);
+      btnLeft.classList.add('pressed'); dispatchDirInput(-1);
     } else if (code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') {
-      btnRight.classList.add('pressed'); handleStepInput(1); setTimeout(() => btnRight.classList.remove('pressed'), 60);
+      btnRight.classList.add('pressed'); dispatchDirInput(1);
     } else if (code === 'KeyR') {
       startGame();
     }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  const code = e.code;
+  if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') {
+    btnLeft.classList.remove('pressed'); releaseDirInput(-1);
+  } else if (code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') {
+    btnRight.classList.remove('pressed'); releaseDirInput(1);
   }
 });
 
@@ -1057,6 +1387,9 @@ updatePanel();
 requestAnimationFrame(loop);
 
 export {
+  LIGHTNING_HUD_RECT,
+  clearPendingDir,
+  dispatchDirInput,
   drawFeverFrame,
   drawShieldShards,
   flashBorder,
@@ -1064,11 +1397,13 @@ export {
   handleStepInput,
   notifyShieldBroken,
   openShop,
+  releaseDirInput,
   render,
   shopOverlay,
   showBanner,
   startGame,
   startOverlay,
+  triggerManualLightningDash,
   updateFixed,
   updatePanel,
 };

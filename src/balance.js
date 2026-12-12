@@ -6,10 +6,13 @@ const STEP_X = 36, STEP_Y = 24, STAIR_W = 44, STAIR_H = 14;
 const FIXED_DT = 1 / 60;
 const CRUMBLE_LIMIT = 0.8;
 const NORMAL_STAIR_HIT = 1;
-const LIGHTNING_COMBO_STEP = 20;
 
 const LIGHTNING_CFG = {
-  comboInterval: LIGHTNING_COMBO_STEP,
+  chargePerStep: 5,
+  chargePerKill: 12,
+  chargePerHeavyKill: 20,
+  chargeMax: 100,
+  chordWindowMs: 80,
   startHitStop: 0.08,
   startFlashFrames: 1,
   boltFrames: 14,
@@ -25,13 +28,56 @@ const SHIELD_SAVE_CFG = {
   landingTimerGrace: 0.35,
 };
 
+// 계단 & 적 배치 리듬 변주 패턴 청크 설정 (층수가 오를수록 등장 비율 및 고난도 가중치 상승)
+const PATTERN_CHUNK_CFG = {
+  startFloor: 13,
+  minCooldown: 2,
+  maxCooldown: 4,
+  baseChance: 0.36,
+  chancePerFloor: 0.0045,
+  maxChance: 0.82,
+  highFloorHeavyThreshold: 30,
+  chunks: {
+    straight: { minLen: 4, maxLen: 6, baseWeight: 32, highWeight: 20 },
+    zigzag:   { minLen: 5, maxLen: 7, baseWeight: 28, highWeight: 26 },
+    double:   { minLen: 6, maxLen: 8, baseWeight: 22, highWeight: 28 },
+    rush:     { minLen: 3, maxLen: 5, baseWeight: 18, highWeight: 28 },
+  },
+};
+
+function getPatternChunkChance(floor) {
+  if (floor < PATTERN_CHUNK_CFG.startFloor) return 0;
+  return Math.min(
+    PATTERN_CHUNK_CFG.maxChance,
+    PATTERN_CHUNK_CFG.baseChance + (floor - PATTERN_CHUNK_CFG.startFloor) * PATTERN_CHUNK_CFG.chancePerFloor
+  );
+}
+
+function pickPatternChunk(floor) {
+  const t = Math.min(1, Math.max(0, (floor - 15) / 105));
+  const entries = Object.entries(PATTERN_CHUNK_CFG.chunks).map(([kind, cfg]) => ({
+    kind,
+    cfg,
+    weight: cfg.baseWeight + (cfg.highWeight - cfg.baseWeight) * t,
+  }));
+  const total = entries.reduce((sum, e) => sum + e.weight, 0);
+  let r = Math.random() * total;
+  let picked = entries[0];
+  for (const e of entries) {
+    r -= e.weight;
+    if (r <= 0) { picked = e; break; }
+  }
+  const len = picked.cfg.minLen + Math.floor(Math.random() * (picked.cfg.maxLen - picked.cfg.minLen + 1));
+  return { kind: picked.kind, len };
+}
+
 // =====================================================================
 // 5. BALANCE & ROGUELIKE SKILLS
 // =====================================================================
 const balance = { D0: 11.0, base: 1.0045, R0: 4.2, Rmax: 9.0 };
 
 const SKILL_POOL = [
-  { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `${LIGHTNING_COMBO_STEP}콤보마다 전방 ${4 + lv * 2}칸 연쇄 돌진 + 보스전 낙뢰` },
+  { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `게이지 100% 수동 발동 거리 ${4 + (lv + 1) * 2}칸 + 충전 가속 + 보스전 낙뢰` },
   { id: 'shield', icon: '🛡️', name: '수호 방패', desc: () => '방패 +2스택 (실수 방어 시 10칸 황금계단화 + 보스전 반격)' },
   { id: 'shockwave', icon: '💥', name: '충격파 정화', desc: (lv) => `7걸음마다 전방 붕괴 함정 정화 + 피버 충전 ${2 + lv}배` },
   { id: 'steelBoots', icon: '👢', name: '강철 구두', desc: (lv) => `1-Hit 적 격파 즉시 등반 + 보스전 데미지 +${(lv + 1) * 50}%` },
@@ -51,11 +97,13 @@ function getGoldMult() {
   if (S.feverTimer > 0) m *= 2.0;
   return m;
 }
-function getWarpSteps() { return 4 + Math.max(0, S.builds.lightning - 1) * 2; }
+function getWarpSteps() { return 4 + S.builds.lightning * 2; }
 
-// 보스 순환(100F마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 패턴 상수
+// 보스 순환(BOSS_INTERVAL마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 진입 예고 상수
 // 이벤트 주기 (층) — 보스 100층마다, 일반 상점·갈림길은 보스 사이 중간에 배치
 const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F … (BOSS_CYCLE 순서대로)
+const BOSS_APPROACH_STEPS = 5;                // 보스 층 5계단 전부터 특수 계단 + 카운트다운
+const BOSS_CUTIN_DUR = 0.6;                   // 보스 층 도달 시 WARNING!! + 보스 이름 컷인 지속 시간(초)
 const SHOP_FIRST = 50, SHOP_INTERVAL = 100;   // 50·150·250F 안전 지대 상점 (보스 처치 시 보스 상점은 별도)
 const FORK_OFFSET = 25, FORK_INTERVAL = 50;   // 25·75·125F … 갈림길
 
@@ -63,6 +111,12 @@ const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
 function getBossTypeForFloor(floor) {
   const idx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1) % BOSS_CYCLE.length;
   return BOSS_CYCLE[idx];
+}
+
+function isBossApproachFloor(idx) {
+  if (idx <= 0) return false;
+  const rem = idx % BOSS_INTERVAL;
+  return rem === 0 || rem > BOSS_INTERVAL - BOSS_APPROACH_STEPS;
 }
 
 const IRON_GIANT_CFG = {
@@ -110,26 +164,31 @@ const BOMB_LORD_CFG = {
 
 export {
   BOMB_LORD_CFG,
+  BOSS_APPROACH_STEPS,
+  BOSS_CUTIN_DUR,
   BOSS_CYCLE,
+  BOSS_INTERVAL,
   CRUMBLE_LIMIT,
   FIXED_DT,
+  FORK_INTERVAL,
+  FORK_OFFSET,
   IRON_GIANT_CFG,
   LIGHTNING_CFG,
-  LIGHTNING_COMBO_STEP,
   NORMAL_STAIR_HIT,
+  PATTERN_CHUNK_CFG,
   SHIELD_SAVE_CFG,
+  SHOP_FIRST,
+  SHOP_INTERVAL,
   SKILL_POOL,
   STEP_X,
   STEP_Y,
   balance,
-  BOSS_INTERVAL,
-  FORK_INTERVAL,
-  FORK_OFFSET,
-  SHOP_FIRST,
-  SHOP_INTERVAL,
   getBossTypeForFloor,
   getDrainPerSec,
   getGoldMult,
+  getPatternChunkChance,
   getRecoveryPerStep,
   getWarpSteps,
+  isBossApproachFloor,
+  pickPatternChunk,
 };

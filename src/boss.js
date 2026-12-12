@@ -1,12 +1,12 @@
 // boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { BOSS_INTERVAL, BOMB_LORD_CFG, IRON_GIANT_CFG, getGoldMult } from './balance.js';
+import { BOSS_CUTIN_DUR, BOSS_INTERVAL, BOMB_LORD_CFG, IRON_GIANT_CFG, getGoldMult } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
-import { S, drawFeverFrame, drawShieldShards, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel } from './game.js';
+import { S, clearPendingDir, drawFeverFrame, drawShieldShards, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel } from './game.js';
 
 let boss = {
-  type: 'iron_giant', name: '', hp: 28, maxHp: 28, timeLeft: 11, maxTime: 11,
+  type: 'iron_giant', name: '', introSub: '', hp: 28, maxHp: 28, timeLeft: 11, maxTime: 11,
   introTimer: 0, outroTimer: 0, outroResult: null, dropY: -180,
   hitCount: 0, lastInputDir: 0, stunTimer: 0, whiteFlash: 0, hurtShake: 0, lightningBoltTimer: 0,
   // Iron Giant shield state
@@ -38,6 +38,7 @@ function getBombZoneHalf() {
 // =====================================================================
 function startBossStage(bossType) {
   ensureAudio();
+  clearPendingDir();
   if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
   startOverlay.classList.add('hidden');
   shopOverlay.classList.add('hidden');
@@ -50,20 +51,23 @@ function startBossStage(bossType) {
   boss.type = bossType;
   if (isGiant) {
     boss.name = '철갑 거인 IRON GIANT';
+    boss.introSub = '강철 방패 회피 · 열린 약점 난타!';
     boss.maxHp = 28 + (tier - 1) * 10;
     boss.maxTime = 11.0;
   } else if (isBomb) {
     boss.name = '폭탄 군주 BOMB LORD';
+    boss.introSub = '타겟 존 ◀ / ▶ 폭탄 킥백 반사!';
     boss.maxHp = BOMB_LORD_CFG.baseHp + (tier - 1) * BOMB_LORD_CFG.hpPerTier;
     boss.maxTime = BOMB_LORD_CFG.maxTime;
   } else {
     boss.name = '쌍두 슬라임 킹 SLIME KING';
+    boss.introSub = '3회 패링 → 그로기 극딜!';
     boss.maxHp = 24 + (tier - 1) * 8;
     boss.maxTime = 14.0;
   }
   boss.hp = boss.maxHp;
   boss.timeLeft = boss.maxTime;
-  boss.introTimer = 1.0; boss.outroTimer = 0; boss.outroResult = null; boss.dropY = -160;
+  boss.introTimer = BOSS_CUTIN_DUR; boss.outroTimer = 0; boss.outroResult = null; boss.dropY = -160;
   boss.hitCount = 0; boss.lastInputDir = 0; boss.stunTimer = 0; boss.whiteFlash = 0; boss.hurtShake = 0; boss.lightningBoltTimer = 0;
   boss.guardSide = 0; boss.guardTimer = 0; boss.guardWarnSide = 0; boss.guardWarnTimer = 0;
   boss.guardCooldown = rollGuardCooldown(); boss.armorStage = 0;
@@ -74,16 +78,10 @@ function startBossStage(bossType) {
   boss.kickStreak = 0; boss.throwAnimDir = 0; boss.throwAnimTimer = 0; boss.lastThrowLane = 0;
   boss.doubleToggle = true; boss.zoneFlashL = 0; boss.zoneFlashR = 0;
 
-  S.autoMove.remaining = 0; S.crumbleTimer = 0; PixelFX.clear();
+  S.autoMove.remaining = 0; S.crumbleTimer = 0; S.hitStopTimer = 0; S.banner.timer = 0; PixelFX.clear();
   S.state = 'BOSS_INTRO';
   SFX.bossWarn();
-  flashBorder(PAL.trapMid, 0.4);
-  const sub = isGiant
-    ? '철갑 거인: 좌/우 강철 방패 피해 약점 난타!'
-    : isBomb
-      ? '폭탄 군주: 타겟 존에서 ◀/▶ 폭탄 킥백!'
-      : '슬라임 킹: 3회 패링 → 그로기 극딜!';
-  showBanner('⚠ BOSS APPROACHING!', sub, PAL.trapMid, PAL.white, 1.1);
+  flashBorder(PAL.trapMid, BOSS_CUTIN_DUR);
   updatePanel();
 }
 
@@ -832,6 +830,41 @@ function renderBossArena() {
     : `${shieldLabel} · HITS ${boss.hitCount}`;
   ctx.fillText(rightHud, W - 12, 65);
   drawBannerAndBorder();
+  if (S.state === 'BOSS_INTRO') {
+    const blink = S.tickCount % 6 < 3;
+    const bandY = 236;
+    const bandH = 112;
+    // 외곽 픽셀 테두리 + 상/하 스크롤 경고 스트라이프 (20색 PAL 엄수)
+    rect(0, bandY - 12, W, bandH + 24, PAL.void);
+    const shift = (S.tickCount * 4) % 24;
+    for (let sx = -24; sx < W + 24; sx += 24) {
+      rect(sx + shift, bandY - 10, 12, 8, PAL.goldMid);
+      rect(sx - shift + 24, bandY + bandH + 2, 12, 8, PAL.goldMid);
+    }
+    rect(0, bandY, W, bandH, blink ? PAL.trapMid : PAL.trapBot);
+    rect(0, bandY + 4, W, 3, blink ? PAL.white : PAL.goldHi);
+    rect(0, bandY + bandH - 7, W, 3, blink ? PAL.white : PAL.goldHi);
+
+    // 굵은 WARNING!! + 보스 이름 픽셀 컷인
+    ctx.font = "900 22px 'Galmuri11', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PAL.void;
+    ctx.fillText('⚠ WARNING!!', W / 2 + 2, bandY + 42);
+    ctx.fillStyle = blink ? PAL.white : PAL.goldHi;
+    ctx.fillText('⚠ WARNING!!', W / 2, bandY + 40);
+
+    ctx.font = "bold 15px 'Galmuri11', sans-serif";
+    ctx.fillStyle = PAL.void;
+    ctx.fillText(boss.name, W / 2 + 1, bandY + 71);
+    ctx.fillStyle = PAL.goldHi;
+    ctx.fillText(boss.name, W / 2, bandY + 70);
+
+    if (boss.introSub) {
+      ctx.font = "bold 11px 'Galmuri11', sans-serif";
+      ctx.fillStyle = PAL.white;
+      ctx.fillText(boss.introSub, W / 2, bandY + 95);
+    }
+  }
   drawFeverFrame();
 }
 
