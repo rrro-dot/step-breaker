@@ -35,4 +35,69 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + Math.max(0, S.builds.lightning - 1) * 2; }
 
-export { CRUMBLE_LIMIT, FIXED_DT, SKILL_POOL, STEP_X, STEP_Y, balance, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps };
+// 보스 순환(25F마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 패턴 상수
+const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
+function getBossTypeForFloor(floor) {
+  const idx = Math.max(0, Math.floor(floor / 25) - 1) % BOSS_CYCLE.length;
+  return BOSS_CYCLE[idx];
+}
+
+const IRON_GIANT_CFG = {
+  guardCooldownMin: 2.5,
+  guardCooldownMax: 3.0,
+  guardWarnDur: 0.4,
+  guardDur: 2.2,
+  stunDur: 0.25,
+  weakMult: 1.2,
+  altCritMult: 1.3,
+};
+
+const BOMB_LORD_CFG = {
+  maxTime: 12.0,
+  baseHp: 22,
+  hpPerTier: 6,
+  baseDmg: 2.0,
+  goldChance: 0.25,
+  goldDmgMult: 2.0,
+  goldReward: 25,
+  perfectMult: 1.4,
+  perfectHitStop: 0.04,
+  goodMult: 1.0,
+  missStun: 0.3,
+  missTimePenalty: 1.2,
+  shieldAutoMult: 1.5,
+  vampTimeGain: 0.35,
+  lightningStreak: 3,
+  feverZoneMult: 1.3,
+  enrageHpRatio: 0.5,
+  enrageSpeedMult: 1.25,
+  doubleThrowGap: 0.28,
+  bombSpeed: 190,
+  reflectSpeed: 760,
+  laneOffset: 68,
+  spawnY: 265,
+  zoneY: 408,
+  faceY: 238,
+  goodHalf: 28,
+  perfectHalf: 11,
+  throwIntervalNormal: 0.88,
+  throwIntervalEnrage: 0.70,
+  throwIntervalAfterDouble: 0.84,
+};
+
+export {
+  BOMB_LORD_CFG,
+  BOSS_CYCLE,
+  CRUMBLE_LIMIT,
+  FIXED_DT,
+  IRON_GIANT_CFG,
+  SKILL_POOL,
+  STEP_X,
+  STEP_Y,
+  balance,
+  getBossTypeForFloor,
+  getDrainPerSec,
+  getGoldMult,
+  getRecoveryPerStep,
+  getWarpSteps,
+};
