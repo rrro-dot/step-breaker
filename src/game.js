@@ -1,6 +1,6 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { CRUMBLE_LIMIT, FIXED_DT, LIGHTNING_CFG, LIGHTNING_COMBO_STEP, NORMAL_STAIR_HIT, SHIELD_SAVE_CFG, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
+import { BOSS_INTERVAL, FORK_INTERVAL, FORK_OFFSET, SHOP_FIRST, SHOP_INTERVAL, CRUMBLE_LIMIT, FIXED_DT, LIGHTNING_CFG, LIGHTNING_COMBO_STEP, NORMAL_STAIR_HIT, SHIELD_SAVE_CFG, SKILL_POOL, STEP_X, STEP_Y, balance, getBossTypeForFloor, getDrainPerSec, getGoldMult, getRecoveryPerStep, getWarpSteps } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStage, updateBossFight } from './boss.js';
@@ -62,8 +62,8 @@ S.shieldShards = [];
 S.shockwaveSteps = 0;
 S.forkRiskFloors = 0;
 S.forkSafeFloors = 0;
-S.nextShopFloor = 30;
-S.nextBossFloor = 25;
+S.nextShopFloor = SHOP_FIRST;
+S.nextBossFloor = BOSS_INTERVAL;
 S.nextHourglassFloor = 22;
 S.shopRefillUsed = false;
 S.isBossShop = false;
@@ -104,7 +104,7 @@ function createStair(idx) {
   if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false };
   const prev = S.stairs[idx - 1];
 
-  if (idx % 30 === 15) {
+  if (idx % FORK_INTERVAL === FORK_OFFSET) {
     return {
       index: idx, x: prev.x - STEP_X, leftX: prev.x - STEP_X, rightX: prev.x + STEP_X,
       y: prev.y - STEP_Y, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false,
@@ -117,7 +117,7 @@ function createStair(idx) {
   if (prev.x < -STEP_X * 4) dir = 1;
 
   let type = 'normal';
-  if (idx % 30 === 0) type = 'gold';
+  if (idx >= SHOP_FIRST && (idx - SHOP_FIRST) % SHOP_INTERVAL === 0) type = 'gold'; // 상점 층 황금 계단
   else if (idx !== 4 && idx !== 7 && idx !== 11 && prev.type !== 'fork') {
     const r = Math.random();
     const crumbleP = S.forkSafeFloors > 0 ? 0 : (idx >= 16 ? 0.12 : 0);
@@ -184,7 +184,7 @@ function startGame() {
   S.shieldBreakTimer = 0; S.shieldBreakSlot = -1; S.shieldShards = [];
   S.shockwaveSteps = 0;
   S.forkRiskFloors = 0; S.forkSafeFloors = 0;
-  S.nextShopFloor = 30; S.nextBossFloor = 25; S.nextHourglassFloor = 22;
+  S.nextShopFloor = SHOP_FIRST; S.nextBossFloor = BOSS_INTERVAL; S.nextHourglassFloor = 22;
   S.shopRefillUsed = false; S.isBossShop = false;
 
   S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
@@ -524,10 +524,10 @@ function advanceOneStep(stair, isFork) {
     ensureStairs(); updatePanel(); return;
   }
 
-  // 25F Independent Boss Stage (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환)
+  // 100F Independent Boss Stage (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환)
   if (S.floor >= S.nextBossFloor) {
     const bType = getBossTypeForFloor(S.nextBossFloor);
-    S.nextBossFloor += 25;
+    S.nextBossFloor += BOSS_INTERVAL;
     ensureStairs();
     startBossStage(bType);
     return;
@@ -535,7 +535,7 @@ function advanceOneStep(stair, isFork) {
 
   // 30F Safe Zone Shop
   if (S.floor >= S.nextShopFloor) {
-    S.nextShopFloor += 30;
+    S.nextShopFloor += SHOP_INTERVAL;
     S.isBossShop = false;
     openShop();
   }
@@ -690,9 +690,9 @@ function updateFixed(dt) {
 
         if (S.floor >= S.nextBossFloor) {
           const bt = getBossTypeForFloor(S.nextBossFloor);
-          S.nextBossFloor += 25; startBossStage(bt);
+          S.nextBossFloor += BOSS_INTERVAL; startBossStage(bt);
         } else if (S.floor >= S.nextShopFloor) {
-          S.nextShopFloor += 30; S.isBossShop = false; openShop();
+          S.nextShopFloor += SHOP_INTERVAL; S.isBossShop = false; openShop();
         }
       }
       updatePanel();
