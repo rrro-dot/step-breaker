@@ -101,14 +101,50 @@
     .btn-start:active { box-shadow: 0 1px 0 #8a5b0c; }
     .hint-small { margin-top: 8px; font-size: 10px; color: #9b94c7; }
 
-    .controls-row { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-    .btn-dir { padding: 16px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; }
-    .btn-left { background: #2b2457; border-color: #7c6ef6; box-shadow: 0 5px 0 #181336; }
-    .btn-left:active, .btn-left.pressed { box-shadow: 0 1px 0 #181336; }
-    .btn-right { background: #174b54; border-color: #38e4ec; box-shadow: 0 5px 0 #0d2b30; }
-    .btn-right:active, .btn-right.pressed { box-shadow: 0 1px 0 #0d2b30; }
-    .btn-dir-main { font-size: 18px; font-weight: 900; line-height: 1; }
-    .btn-dir-sub { font-size: 11px; opacity: 0.85; }
+    .controls-row {
+      width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr);
+      gap: 10px; margin-top: 12px; align-items: stretch;
+    }
+    .btn-dir {
+      min-width: 0; padding: 14px 8px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 4px; color: #ffffff;
+    }
+    .btn-left { background: #2a2052; border-color: #8a82b8; box-shadow: 0 5px 0 #0f0c1d; }
+    .btn-left:active, .btn-left.pressed { box-shadow: 0 1px 0 #0f0c1d; }
+    .btn-right { background: #1a1433; border-color: #38e4ec; box-shadow: 0 5px 0 #0f0c1d; }
+    .btn-right:active, .btn-right.pressed { box-shadow: 0 1px 0 #0f0c1d; }
+    .btn-dir-main { font-size: 16px; font-weight: 900; line-height: 1; white-space: nowrap; }
+    .btn-dir-sub { font-size: 10px; color: #d8d3f5; white-space: nowrap; }
+
+    .btn-lightning {
+      position: relative; overflow: hidden; min-width: 0; padding: 8px 4px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      background: #1a1433; border: 3px solid #433575; border-radius: 8px;
+      box-shadow: 0 5px 0 #0f0c1d; color: #8a82b8; cursor: default;
+    }
+    .btn-lightning:not(.ready):active,
+    .btn-lightning:not(.ready).pressed { transform: none; box-shadow: 0 5px 0 #0f0c1d; }
+    .lightning-fill {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+      background: #2a2052; border-top: 3px solid #38e4ec; pointer-events: none; z-index: 0;
+    }
+    .lightning-fill.empty { border-top-width: 0; }
+    .btn-lightning-icon { position: relative; z-index: 1; font-size: 20px; line-height: 1; color: #8a82b8; }
+    .btn-lightning-label { position: relative; z-index: 1; font-size: 10px; font-weight: 900; line-height: 1; color: #d8d3f5; }
+    .btn-lightning.ready {
+      background: #ffd952; border: 4px solid #fff3a1; box-shadow: 0 5px 0 #6e3d19;
+      color: #0f0c1d; cursor: pointer;
+      animation: lightningReadyBlink 0.36s steps(2, end) infinite;
+    }
+    .btn-lightning.ready:active,
+    .btn-lightning.ready.pressed { transform: translateY(4px); box-shadow: 0 1px 0 #6e3d19; }
+    .btn-lightning.ready .lightning-fill { display: none; }
+    .btn-lightning.ready .btn-lightning-icon { color: #0f0c1d; }
+    .btn-lightning.ready .btn-lightning-label { color: #0f0c1d; }
+    @keyframes lightningReadyBlink {
+      0% { background: #ffd952; border-color: #fff3a1; }
+      50% { background: #fff3a1; border-color: #ffffff; }
+    }
 
     /* Shop & GameOver */
     .shop-overlay { justify-content: flex-start; text-align: left; padding: 14px; }
@@ -286,6 +322,11 @@
           <button id="btnLeft" type="button" class="arcade-btn btn-dir btn-left">
             <span class="btn-dir-main">◀ 왼쪽</span>
             <span class="btn-dir-sub mono">← / A / J</span>
+          </button>
+          <button id="btnLightning" type="button" class="arcade-btn btn-lightning" aria-label="번개 돌진" aria-disabled="true">
+            <span id="lightningFill" class="lightning-fill empty" style="height:0%;"></span>
+            <span class="btn-lightning-icon" aria-hidden="true">⚡</span>
+            <span id="lightningLabel" class="btn-lightning-label mono">0%</span>
           </button>
           <button id="btnRight" type="button" class="arcade-btn btn-dir btn-right">
             <span class="btn-dir-main">오른쪽 ▶</span>

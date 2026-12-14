@@ -35,7 +35,6 @@ import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStag
 // ---------------------------------------------------------------------
 export const S = {};
 
-const gameCanvas = document.getElementById('gameCanvas');
 const viewportWrap = document.getElementById('viewportWrap');
 const startOverlay = document.getElementById('startOverlay');
 const shopOverlay = document.getElementById('shopOverlay');
@@ -46,6 +45,9 @@ const btnStart = document.getElementById('btnStart');
 const btnRestart = document.getElementById('btnRestart');
 const btnLeft = document.getElementById('btnLeft');
 const btnRight = document.getElementById('btnRight');
+const btnLightning = document.getElementById('btnLightning');
+const lightningFill = document.getElementById('lightningFill');
+const lightningLabel = document.getElementById('lightningLabel');
 const btnShopRefill = document.getElementById('btnShopRefill');
 const btnGrayscale = document.getElementById('btnGrayscale');
 const btnMute = document.getElementById('btnMute');
@@ -54,9 +56,6 @@ const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
-
-// HUD 번개 READY 터치 영역 (360×640 내부 좌표)
-const LIGHTNING_HUD_RECT = { x: 224, y: 64, w: 124, h: 22 };
 
 // =====================================================================
 // 6. GAME STATE
@@ -346,6 +345,7 @@ function addLightningCharge(amount) {
     flashBorder(PAL.goldHi, 0.22);
     PixelFX.text(S.player.x, S.player.y - 46, '⚡ READY!', PAL.goldHi, true);
   }
+  updateLightningButtonUI();
 }
 
 function triggerManualLightningDash() {
@@ -751,6 +751,7 @@ function openShop() {
     cardsEl.appendChild(btn);
   });
   shopOverlay.classList.remove('hidden');
+  updateLightningButtonUI();
 }
 
 function pickSkill(id) {
@@ -1075,36 +1076,6 @@ function drawBossCarpetStair(s, ox, oy, isNext) {
   }
 }
 
-function drawLightningHUD() {
-  const { x, y, w, h } = LIGHTNING_HUD_RECT;
-  const ready = S.lightningGauge >= LIGHTNING_CFG.chargeMax;
-  if (ready) {
-    const blink = S.tickCount % 12 < 6;
-    rect(x - 2, y - 2, w + 4, h + 4, PAL.void);
-    rect(x - 1, y - 1, w + 2, h + 2, blink ? PAL.white : PAL.goldHi);
-    rect(x + 1, y + 1, w - 2, h - 2, blink ? PAL.goldMid : PAL.flameHi);
-    rect(x + 2, y + 2, w - 4, 2, PAL.white);
-    ctx.font = "900 11px 'Galmuri11', monospace";
-    ctx.textAlign = 'center';
-    ctx.fillStyle = PAL.void;
-    ctx.fillText('⚡ READY!', x + w / 2, y + 15);
-  } else {
-    rect(x, y, w, h, PAL.void);
-    rect(x + 2, y + 2, w - 4, h - 4, PAL.bgDark);
-    const fillW = Math.round((Math.min(100, S.lightningGauge) / 100) * (w - 4));
-    if (fillW > 0) {
-      rect(x + 2, y + 2, fillW, h - 4, PAL.cyanMid);
-      rect(x + 2, y + 2, fillW, 3, PAL.white);
-    }
-    ctx.font = "bold 9px 'Galmuri7', monospace";
-    ctx.textAlign = 'center';
-    ctx.fillStyle = PAL.void;
-    ctx.fillText(`⚡ ${Math.floor(S.lightningGauge)}%`, x + w / 2 + 1, y + 14);
-    ctx.fillStyle = PAL.white;
-    ctx.fillText(`⚡ ${Math.floor(S.lightningGauge)}%`, x + w / 2, y + 13);
-  }
-}
-
 function drawBossCountdownBanner() {
   if (S.state !== 'PLAYING' && S.state !== 'AUTO_MOVE') return;
   const rem = S.nextBossFloor - S.floor;
@@ -1181,7 +1152,6 @@ function render() {
   ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, 51);
 
   drawShieldHUD();
-  drawLightningHUD();
   drawFeverBanner();
   drawBossCountdownBanner();
   drawBannerAndBorder();
@@ -1198,11 +1168,23 @@ function render() {
 // =====================================================================
 // 15. PANEL & INPUT WIRING (80ms CHORD PRIORITY FOR MANUAL LIGHTNING)
 // =====================================================================
+function updateLightningButtonUI() {
+  if (!btnLightning || !lightningFill || !lightningLabel) return;
+  const pct = Math.max(0, Math.min(100, Math.floor((S.lightningGauge / LIGHTNING_CFG.chargeMax) * 100)));
+  const ready = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
+  btnLightning.classList.toggle('ready', ready);
+  btnLightning.setAttribute('aria-disabled', ready ? 'false' : 'true');
+  lightningFill.style.height = `${pct}%`;
+  lightningFill.classList.toggle('empty', pct <= 0);
+  lightningLabel.textContent = ready ? 'DASH' : `${pct}%`;
+}
+
 function updatePanel() {
   document.getElementById('readDrain').textContent = `${getDrainPerSec().toFixed(2)} /s`;
   document.getElementById('readRecover').textContent = `+${getRecoveryPerStep().toFixed(2)}`;
   document.getElementById('readKickKO').textContent = `${S.kickKOs} KO`;
   document.getElementById('readBossBest').textContent = `${S.bossKOs} / ${S.bestFloor}F`;
+  updateLightningButtonUI();
 }
 
 function selectTrait(id) {
@@ -1267,24 +1249,20 @@ function bindDir(el, dx) {
 bindDir(btnLeft, -1);
 bindDir(btnRight, 1);
 
-// HUD ⚡ READY! 영역 직접 터치/클릭 발동
-if (gameCanvas && gameCanvas.addEventListener) {
-  gameCanvas.addEventListener('pointerdown', (e) => {
+// 하단 중앙 ⚡ 번개 버튼 터치/클릭 발동 (좌/우 방향 버튼과 완전 분리, 충전 중 터치는 무반응)
+if (btnLightning) {
+  btnLightning.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return;
-    const r = gameCanvas.getBoundingClientRect ? gameCanvas.getBoundingClientRect() : null;
-    if (!r || !r.width || !r.height) return;
-    const cx = ((e.clientX - r.left) / r.width) * W;
-    const cy = ((e.clientY - r.top) / r.height) * H;
-    const pad = 8;
-    if (
-      cx >= LIGHTNING_HUD_RECT.x - pad && cx <= LIGHTNING_HUD_RECT.x + LIGHTNING_HUD_RECT.w + pad &&
-      cy >= LIGHTNING_HUD_RECT.y - pad && cy <= LIGHTNING_HUD_RECT.y + LIGHTNING_HUD_RECT.h + pad
-    ) {
-      e.preventDefault();
-      ensureAudio();
-      triggerManualLightningDash();
-    }
+    btnLightning.classList.add('pressed');
+    ensureAudio();
+    triggerManualLightningDash();
   });
+  const upLightning = () => btnLightning.classList.remove('pressed');
+  btnLightning.addEventListener('pointerup', upLightning);
+  btnLightning.addEventListener('pointerleave', upLightning);
+  btnLightning.addEventListener('pointercancel', upLightning);
 }
 
 window.addEventListener('keydown', (e) => {
@@ -1437,7 +1415,6 @@ requestAnimationFrame(loop);
 
 export {
   requestInterpSnap,
-  LIGHTNING_HUD_RECT,
   clearPendingDir,
   dispatchDirInput,
   drawFeverFrame,
@@ -1455,5 +1432,6 @@ export {
   startOverlay,
   triggerManualLightningDash,
   updateFixed,
+  updateLightningButtonUI,
   updatePanel,
 };
