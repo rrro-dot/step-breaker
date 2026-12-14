@@ -60,7 +60,16 @@ const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 // =====================================================================
 // 6. GAME STATE
 // =====================================================================
-const DYING_CFG = { duration: 0.7, skipAfter: 0.35, hitStop: 0.07, flashFrames: 2 };
+const DYING_CFG = { duration: 1.4, skipAfter: 0.45, hitStop: 0.07, flashFrames: 2, hangTime: 0.28 };
+
+function createEmptyDying() {
+  return {
+    kind: 'fall', phase: 'hang', reason: '', elapsed: 0, dir: 1,
+    vx: 0, vy: 0, rot: 0, rotDir: 1, flashFrames: 0,
+    bounced: false, bottomDustDone: false, shoeLost: false,
+    landed: false, squashTimer: 0, wallBounces: 0, originY: 0,
+  };
+}
 
 S.state = 'START';
 // START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
@@ -87,10 +96,7 @@ S.hasStartedClimbing = false;
 S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
 S.flagPassed = false;
 S.gameOverLockout = 0;
-S.dying = {
-  kind: 'fall', reason: '', elapsed: 0, dir: 1,
-  vx: 0, vy: 0, rot: 0, flashFrames: 0, landed: false, originY: 0,
-};
+S.dying = createEmptyDying();
 
 S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
 S.shieldStacks = 0;
@@ -320,10 +326,7 @@ function startGame() {
   S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
   S.flagPassed = false;
   S.gameOverLockout = 0;
-  S.dying = {
-    kind: 'fall', reason: '', elapsed: 0, dir: 1,
-    vx: 0, vy: 0, rot: 0, flashFrames: 0, landed: false, originY: 0,
-  };
+  S.dying = createEmptyDying();
   S.crumbleTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
@@ -813,29 +816,37 @@ function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
   S.player.hitFlash = 14;
   S.player.lungeX = 0;
   const moveDir = dir === -1 ? -1 : 1;
+  const isKnock = kind === 'knockback';
+  if (!isKnock) S.player.x += moveDir * 22; // 허공으로 한 발 헛디딘 위치에서 정지
   S.dying = {
-    kind: kind === 'knockback' ? 'knockback' : 'fall',
+    kind: isKnock ? 'knockback' : 'fall',
+    phase: isKnock ? 'pinball' : 'hang',
     reason,
     elapsed: 0,
     dir: moveDir,
-    vx: kind === 'knockback' ? moveDir * 2.2 : moveDir * 2.5,
-    vy: kind === 'knockback' ? -4.2 : -5.6,
+    vx: isKnock ? moveDir * 7.8 : 0,
+    vy: isKnock ? -9.6 : 0,
     rot: 0,
+    rotDir: moveDir,
     flashFrames: DYING_CFG.flashFrames,
+    bounced: false,
+    bottomDustDone: false,
+    shoeLost: false,
     landed: false,
+    squashTimer: 0,
+    wallBounces: 0,
     originY: S.player.y,
   };
   flashBorder(PAL.trapMid, 0.35);
-  if (S.dying.kind === 'knockback') {
+  if (isKnock) {
     SFX.deathKnockback();
-    PixelFX.burst(S.player.x, S.player.y - 18, 14, [PAL.goldHi, PAL.trapMid, PAL.stairTop], -2.0);
+    PixelFX.burst(S.player.x, S.player.y - 18, 14, [PAL.goldHi, PAL.trapMid, PAL.white], -2.2);
     PixelFX.text(S.player.x, S.player.y - 44, reason.includes('시간') ? 'TIME UP!' : 'KO...', PAL.trapMid, true);
   } else {
-    SFX.deathFall();
-    PixelFX.burst(S.player.x, S.player.y - 16, 12, [PAL.white, PAL.cyanMid, PAL.stairTop], -2.2);
-    PixelFX.text(S.player.x, S.player.y - 42, 'OOPS!', PAL.trapMid, true);
+    SFX.deathBlink();
+    PixelFX.sweat(S.player.x, S.player.y);
   }
-  requestInterpSnap(); // 사망 진입 시 렌더 보간 prev = curr 스냅
+  requestInterpSnap(); // DYING 진입 순간만 prev = curr 스냅 (이후 프레임은 120Hz 부드러운 보간)
   updatePanel();
 }
 
@@ -851,7 +862,6 @@ function updateFixed(dt) {
   if (S.state === 'DYING') S.dying.elapsed += dt;
   if (S.hitStopTimer > 0) {
     S.hitStopTimer = Math.max(0, S.hitStopTimer - dt);
-    if (S.state === 'DYING') requestInterpSnap();
     return;
   }
   if (S.lightningBolt.timer > 0) S.lightningBolt.timer--;
@@ -866,30 +876,84 @@ function updateFixed(dt) {
   if (S.state === 'DYING') {
     const dy = S.dying;
     if (dy.kind === 'fall') {
-      dy.vy += 0.42;
-      S.player.x += dy.vx;
-      S.player.y += dy.vy;
-      if (S.tickCount % 4 === 0) dy.rot = (dy.rot + 1) % 4;
-      if (S.tickCount % 5 === 0) {
-        PixelFX.burst(S.player.x, S.player.y - 12, 2, [PAL.white, PAL.stairTop, PAL.cyanMid], -0.4);
-      }
-    } else {
-      if (!dy.landed) {
-        dy.vy += 0.44;
+      if (dy.phase === 'hang') {
+        // 1단계 (0.0~0.28초): 중력 없이 허공 정지 + 땀방울 비산
+        if (S.tickCount % 3 === 0) PixelFX.sweat(S.player.x, S.player.y);
+        if (dy.elapsed >= DYING_CFG.hangTime) {
+          dy.phase = 'fall';
+          dy.vx = dy.dir * 1.9;
+          dy.vy = 1.2;
+          dy.shoeLost = true;
+          SFX.deathWhistle();
+          PixelFX.flyShoe(S.player.x, S.player.y, -dy.dir, S.builds.steelBoots > 0);
+          PixelFX.burst(S.player.x, S.player.y - 12, 10, [PAL.white, PAL.cyanMid, PAL.stairTop], -1.8);
+        }
+      } else {
+        // 2단계 (0.28~1.4초): 고속 회전 추락 + 하단 1회 코믹 바운스(boing) + 먼지 구름
+        dy.vy += 0.48;
         S.player.x += dy.vx;
         S.player.y += dy.vy;
-        dy.vx *= 0.90;
+        if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
+        if (!dy.bounced && (S.player.y - S.cam.y) >= 176 && dy.vy > 0) {
+          dy.bounced = true;
+          S.player.y = S.cam.y + 176;
+          dy.vy = -8.8;
+          dy.vx = -dy.vx * 0.7;
+          dy.rotDir = -dy.rotDir;
+          S.cam.shake = 7;
+          SFX.deathBoing();
+          PixelFX.burst(S.player.x, S.player.y - 4, 16, [PAL.white, PAL.stairTop, PAL.goldHi], -2.6);
+          PixelFX.smoke(S.player.x - 10, S.player.y - 4);
+          PixelFX.smoke(S.player.x + 10, S.player.y - 4);
+          PixelFX.text(S.player.x, S.player.y - 26, '으악!', PAL.goldHi, true);
+        } else if (dy.bounced && !dy.bottomDustDone && (S.player.y - S.cam.y) >= 230 && dy.vy > 0) {
+          dy.bottomDustDone = true;
+          SFX.deathLand();
+          PixelFX.burst(S.player.x, S.cam.y + 190, 14, [PAL.white, PAL.stairTop, PAL.cyanMid], -2.4);
+          PixelFX.smoke(S.player.x, S.cam.y + 188);
+        }
+      }
+    } else {
+      // 시간 초과 / 보스 패배: 핀볼 벽 튕김 + 착지 납작 스쿼시 + 뻗기
+      if (!dy.landed) {
+        dy.vy += 0.36;
+        S.player.x += dy.vx;
+        S.player.y += dy.vy;
+        if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
+        const wallLimit = W / 2 - 22;
+        const relX = S.player.x - S.cam.x;
+        if (relX <= -wallLimit && dy.vx < 0) {
+          S.player.x = S.cam.x - wallLimit;
+          dy.vx = -dy.vx * 0.74;
+          dy.rotDir = -dy.rotDir;
+          dy.wallBounces++;
+          S.cam.shake = 8;
+          SFX.deathBoing();
+          PixelFX.impact(S.player.x, S.player.y - 16);
+          PixelFX.burst(S.player.x, S.player.y - 16, 12, [PAL.white, PAL.goldHi, PAL.trapMid], -1.2);
+        } else if (relX >= wallLimit && dy.vx > 0) {
+          S.player.x = S.cam.x + wallLimit;
+          dy.vx = -dy.vx * 0.74;
+          dy.rotDir = -dy.rotDir;
+          dy.wallBounces++;
+          S.cam.shake = 8;
+          SFX.deathBoing();
+          PixelFX.impact(S.player.x, S.player.y - 16);
+          PixelFX.burst(S.player.x, S.player.y - 16, 12, [PAL.white, PAL.goldHi, PAL.trapMid], -1.2);
+        }
         if (S.player.y >= dy.originY && dy.vy > 0) {
           S.player.y = dy.originY;
           dy.vx = 0;
           dy.vy = 0;
           dy.landed = true;
-          S.cam.shake = 5;
+          dy.squashTimer = 11;
+          S.cam.shake = 7;
           SFX.deathLand();
-          PixelFX.burst(S.player.x, S.player.y - 6, 10, [PAL.stairTop, PAL.white, PAL.trapMid], -1.6);
+          PixelFX.burst(S.player.x, S.player.y - 4, 14, [PAL.stairTop, PAL.white, PAL.goldHi], -1.8);
         }
-      } else if (S.tickCount % 6 === 0) {
-        PixelFX.smoke(S.player.x + dy.dir * 13, S.player.y - 22);
+      } else {
+        if (dy.squashTimer > 0) dy.squashTimer--;
+        if (S.tickCount % 6 === 0) PixelFX.smoke(S.player.x + dy.dir * 14, S.player.y - 22);
       }
     }
     if (S.player.hitFlash > 0) S.player.hitFlash--;
@@ -899,7 +963,6 @@ function updateFixed(dt) {
       if (--S.afterimages[i].life <= 0) S.afterimages.splice(i, 1);
     }
     PixelFX.update();
-    requestInterpSnap(); // DYING 연출 중 prev = curr 유지로 튐 방지
     if (dy.elapsed >= DYING_CFG.duration) finalizeGameOver();
     return;
   }
@@ -1381,7 +1444,7 @@ if (btnLightning) {
   btnLightning.addEventListener('pointercancel', upLightning);
 }
 
-// 사망 연출(DYING) 중 0.35초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
+// 사망 연출(DYING) 중 0.45초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
 if (viewportWrap) {
   viewportWrap.addEventListener('pointerdown', (e) => {
     if (S.state === 'DYING' && trySkipDying()) e.preventDefault();

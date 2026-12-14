@@ -53,6 +53,20 @@ const PixelFX = {
       colors: [PAL.stairTop, PAL.white, PAL.stairMid], grav: -0.02,
     });
   },
+  sweat(x, y) {
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const life = 12 + Math.floor(Math.random() * 6);
+      this.particles.push({
+        x: x + side * (10 + Math.random() * 6),
+        y: y - 34 + (Math.random() - 0.5) * 6,
+        vx: side * (1.5 + Math.random() * 1.4),
+        vy: -1.8 - Math.random() * 1.1,
+        size: 3, life, maxLife: life,
+        colors: [PAL.white, PAL.cyanMid], grav: 0.22,
+      });
+    }
+  },
   ring(x, y, maxR, colors) {
     this.rings.push({ x, y, r: 8, maxR, colors, life: 16, maxLife: 16 });
   },
@@ -76,6 +90,11 @@ const PixelFX = {
   flyEnemy(x, y, dir, kind) {
     this.projectiles.push({
       x, y: y - 12, vx: dir * 5.2, vy: -4.8, rot: 0, kind, life: 34,
+    });
+  },
+  flyShoe(x, y, dir, steel = false) {
+    this.projectiles.push({
+      x, y: y - 6, vx: dir * 3.8, vy: -6.4, rot: 0, kind: 'shoe', steel, life: 58,
     });
   },
   update() {
@@ -136,6 +155,15 @@ const PixelFX = {
         const h = pr.rot % 2 === 0 ? 6 : 10;
         rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
         rect(px - w / 2, py - h / 2, w, h, PAL.steelMid);
+      } else if (pr.kind === 'shoe') {
+        const horiz = pr.rot % 2 === 0;
+        const w = horiz ? 12 : 7;
+        const h = horiz ? 7 : 12;
+        const col = pr.steel ? PAL.cyanMid : PAL.trapMid;
+        rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
+        rect(px - w / 2, py - h / 2, w, h, col);
+        if (horiz) rect(px - w / 2, pr.rot === 0 ? py + 1 : py - h / 2, w, 2, PAL.white);
+        else rect(pr.rot === 1 ? px + 1 : px - w / 2, py - h / 2, 2, h, PAL.white);
       } else {
         const col = pr.kind === 'crate' ? PAL.goldBot : pr.kind === 'slime' ? PAL.limeMid : PAL.mintMid;
         const w = pr.rot % 2 === 0 ? 20 : 14;
@@ -196,48 +224,114 @@ function drawDyingRaymanHero(sx, sy) {
   const headCol = flash ? PAL.trapMid : PAL.flameHi;
   const shoeCol = S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid;
 
+  // 1) 방향 실수 1단계: 만화식 허공 정지 (다리 고속 허우적 + 머리 위 픽셀 말풍선 ?!)
+  if (dy.kind === 'fall' && dy.phase === 'hang') {
+    const flail = (S.tickCount >> 1) & 1; // 2틱마다 고속 좌우 교대
+    const jitterX = (S.tickCount & 1) ? 1 : -1;
+    // 허우적거리는 신발 2개 (좌우 고속 교대)
+    const lx = cx - 10 + (flail ? -4 : 4), ly = cy - (flail ? 12 : 4);
+    const rx = cx + 10 + (flail ? 4 : -4), ry = cy - (flail ? 4 : 12);
+    rect(lx - 6, ly - 1, 12, 8, PAL.void);
+    rect(lx - 5, ly, 10, 4, PAL.trapMid);
+    rect(lx - 5, ly + 4, 10, 2, PAL.white);
+    rect(rx - 6, ry - 1, 12, 8, PAL.void);
+    rect(rx - 5, ry, 10, 4, shoeCol);
+    rect(rx - 5, ry + 4, 10, 2, PAL.white);
+    // 몸통
+    rect(cx - 9 + jitterX, cy - 25, 18, 15, PAL.void);
+    rect(cx - 7 + jitterX, cy - 23, 14, 11, torsoCol);
+    rect(cx - 5 + jitterX, cy - 21, 10, 4, PAL.white);
+    // 놀란 머리 (큰 흰 눈 + O 입)
+    const hx = cx - 7 + jitterX, hy = cy - 40;
+    rect(hx - 2, hy - 2, 18, 15, PAL.void);
+    rect(hx, hy, 14, 11, headCol);
+    rect(hx, hy, 14, 3, PAL.trapMid);
+    rect(hx + 2, hy + 4, 4, 4, PAL.white);
+    rect(hx + 8, hy + 4, 4, 4, PAL.white);
+    rect(hx + 3, hy + 5, 2, 2, PAL.void);
+    rect(hx + 9, hy + 5, 2, 2, PAL.void);
+    rect(hx + 5, hy + 9, 4, 2, PAL.void);
+    // 머리 옆에서 허둥대는 흰 장갑 2개
+    const gxOff = flail ? 2 : -2;
+    rect(cx - 20, cy - 28 + gxOff, 10, 10, PAL.void);
+    rect(cx - 19, cy - 27 + gxOff, 8, 8, PAL.white);
+    rect(cx + 10, cy - 28 - gxOff, 10, 10, PAL.void);
+    rect(cx + 11, cy - 27 - gxOff, 8, 8, PAL.white);
+    // 머리 위 픽셀 말풍선 ?!
+    const bx = cx - 17, by = cy - 66;
+    rect(bx - 2, by - 2, 38, 22, PAL.void);
+    rect(bx, by, 34, 18, PAL.white);
+    rect(bx + 2, by + 2, 30, 14, PAL.goldHi);
+    rect(cx - 3, by + 18, 6, 4, PAL.void);
+    rect(cx - 2, by + 18, 4, 3, PAL.white);
+    rect(cx - 1, by + 21, 2, 3, PAL.void);
+    ctx.font = "900 12px 'Galmuri11', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PAL.trapMid;
+    ctx.fillText('?!', cx + 1, by + 14);
+    return;
+  }
+
+  // 2) 시간 초과/패배 착지 후: 픽셀 스쿼시(납작 찌그러짐) → 뻗기 + 노랑/흰색 빙글 별
   if (dy.kind === 'knockback' && dy.landed) {
-    // 넉백 후 바닥에 쓰러진 포즈 (수평 픽셀 배치 + 머리 위 빙글 도는 픽셀 별)
     const dir = dy.dir || -1;
-    // 쓰러진 몸통
-    rect(cx - 8, cy - 11, 15, 13, PAL.void);
-    rect(cx - 6, cy - 9, 11, 9, torsoCol);
-    rect(cx - 4, cy - 7, 5, 3, PAL.white);
-    // 쓰러진 머리 (dir 방향)
-    const hx = cx + dir * 13;
-    rect(hx - 8, cy - 12, 16, 14, PAL.void);
-    rect(hx - 6, cy - 10, 12, 10, headCol);
-    rect(hx - 6, cy - 10, 12, 3, PAL.trapMid);
-    // X 눈
-    rect(hx - 3, cy - 5, 2, 2, PAL.void);
-    rect(hx + 1, cy - 5, 2, 2, PAL.void);
-    // 늘어진 운동화 2개 (반대 방향)
-    const sx1 = cx - dir * 13;
-    rect(sx1 - 5, cy - 10, 10, 9, PAL.void);
-    rect(sx1 - 4, cy - 9, 8, 5, shoeCol);
-    rect(sx1 - 4, cy - 4, 8, 2, PAL.white);
-    // 늘어진 흰 장갑 2개
-    rect(cx - 4, cy - 19, 9, 9, PAL.void);
-    rect(cx - 3, cy - 18, 7, 7, PAL.white);
-    rect(cx + dir * 5, cy - 5, 9, 8, PAL.void);
-    rect(cx + dir * 6, cy - 4, 7, 6, PAL.white);
-    // 머리 위 빙글 도는 픽셀 별 3개 (#fff3a1, #ff3b6b)
-    const orbitCx = hx;
-    const orbitCy = cy - 22;
+    const squashed = dy.squashTimer > 0;
+    if (squashed) {
+      // 납작하게 찌그러진 픽셀 스쿼시 프레임 (가로 확대 · 세로 축소)
+      rect(cx - 15, cy - 8, 30, 9, PAL.void);
+      rect(cx - 13, cy - 6, 26, 5, torsoCol);
+      rect(cx - 9, cy - 5, 12, 2, PAL.white);
+      const hx = cx + dir * 18;
+      rect(hx - 10, cy - 9, 20, 10, PAL.void);
+      rect(hx - 8, cy - 7, 16, 6, headCol);
+      rect(hx - 8, cy - 7, 16, 2, PAL.trapMid);
+      rect(hx - 3, cy - 4, 2, 2, PAL.void);
+      rect(hx + 2, cy - 4, 2, 2, PAL.void);
+      // 좌우로 쭉 밀려난 신발/장갑
+      rect(cx - dir * 20 - 6, cy - 7, 14, 7, PAL.void);
+      rect(cx - dir * 20 - 5, cy - 6, 12, 3, shoeCol);
+      rect(cx - dir * 20 - 5, cy - 3, 12, 2, PAL.white);
+      rect(cx - 12, cy - 13, 10, 6, PAL.void);
+      rect(cx - 11, cy - 12, 8, 4, PAL.white);
+      rect(cx + 4, cy - 13, 10, 6, PAL.void);
+      rect(cx + 5, cy - 12, 8, 4, PAL.white);
+    } else {
+      // 스쿼시 후 바닥에 뻗은 포즈
+      rect(cx - 9, cy - 11, 17, 12, PAL.void);
+      rect(cx - 7, cy - 9, 13, 8, torsoCol);
+      rect(cx - 5, cy - 7, 6, 3, PAL.white);
+      const hx = cx + dir * 14;
+      rect(hx - 8, cy - 12, 16, 13, PAL.void);
+      rect(hx - 6, cy - 10, 12, 9, headCol);
+      rect(hx - 6, cy - 10, 12, 3, PAL.trapMid);
+      rect(hx - 3, cy - 5, 2, 2, PAL.void);
+      rect(hx + 1, cy - 5, 2, 2, PAL.void);
+      const sx1 = cx - dir * 14;
+      rect(sx1 - 5, cy - 9, 11, 8, PAL.void);
+      rect(sx1 - 4, cy - 8, 9, 4, shoeCol);
+      rect(sx1 - 4, cy - 4, 9, 2, PAL.white);
+      rect(cx - 4, cy - 18, 9, 8, PAL.void);
+      rect(cx - 3, cy - 17, 7, 6, PAL.white);
+      rect(cx + dir * 5, cy - 5, 9, 7, PAL.void);
+      rect(cx + dir * 6, cy - 4, 7, 5, PAL.white);
+    }
+    // 머리 위 빙글빙글 도는 노랑/흰색(PAL) 픽셀 별 3개
+    const orbitCx = cx + dir * (squashed ? 18 : 14);
+    const orbitCy = cy - (squashed ? 19 : 23);
     for (let i = 0; i < 3; i++) {
-      const ang = S.tickCount * 0.24 + (i * Math.PI * 2) / 3;
-      const ox = Math.round(orbitCx + Math.cos(ang) * 12);
+      const ang = S.tickCount * 0.28 + (i * Math.PI * 2) / 3;
+      const ox = Math.round(orbitCx + Math.cos(ang) * 13);
       const oy = Math.round(orbitCy + Math.sin(ang) * 4);
-      const col = i % 2 === 0 ? PAL.goldHi : PAL.trapMid;
-      rect(ox - 1, oy - 3, 2, 6, col);
-      rect(ox - 3, oy - 1, 6, 2, col);
+      const outer = i % 2 === 0 ? PAL.goldMid : PAL.goldHi;
+      rect(ox - 1, oy - 3, 2, 6, outer);
+      rect(ox - 3, oy - 1, 6, 2, outer);
       rect(ox - 1, oy - 1, 2, 2, PAL.white);
     }
     return;
   }
 
-  // 추락(90도 단위 4방향 픽셀 회전) 또는 넉백 공중 포즈
-  const rot = dy.kind === 'fall' ? (dy.rot & 3) : (dy.dir < 0 ? 3 : 1);
+  // 3) 추락 2단계 또는 핀볼 벽 튕김 공중: 90도 단위 고속 픽셀 회전
+  const rot = dy.rot & 3;
   const py = cy - 18;
   // 중심 기준 상대 좌표를 90도 단위 정수 회전: 0=(x,y), 1=(-y,x), 2=(-x,-y), 3=(y,-x)
   const rotPt = (lx, ly) => {
@@ -254,9 +348,9 @@ function drawDyingRaymanHero(sx, sy) {
     rect(px - Math.floor(rw / 2), py2 - Math.floor(rh / 2), rw, rh, fillCol);
   };
 
-  // 허우적거리는 신발 2개
+  // 신발 (추락 시 1짝이 날아갔으면 반대쪽 1짝만 표시)
   drawBox(-9, 12, 10, 6, PAL.void, PAL.trapMid);
-  drawBox(10, 10, 10, 6, PAL.void, shoeCol);
+  if (!dy.shoeLost) drawBox(10, 10, 10, 6, PAL.void, shoeCol);
   // 몸통
   drawBox(0, 0, 14, 11, PAL.void, torsoCol);
   // 머리

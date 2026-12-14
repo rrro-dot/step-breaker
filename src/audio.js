@@ -81,18 +81,29 @@ const SFX = {
   bombPerfect() { tone(587, 'square', 0.07, 0.11, 1174); setTimeout(() => tone(1174, 'triangle', 0.09, 0.10, 1760), 30); },
   bombExplode() { tone(130, 'sawtooth', 0.16, 0.14, 42); tone(90, 'square', 0.14, 0.10, 40); },
   goldBomb() { tone(1046, 'square', 0.06, 0.08, 1568); setTimeout(() => tone(1568, 'triangle', 0.08, 0.08, 2093), 40); },
+  deathBlink() {
+    tone(1320, 'square', 0.045, 0.09, 1760);
+    tone(880, 'triangle', 0.035, 0.07, 1320);
+  },
+  deathWhistle() {
+    tone(1180, 'triangle', 0.36, 0.10, 210);
+    tone(590, 'square', 0.32, 0.045, 115);
+  },
+  deathBoing() {
+    tone(180, 'square', 0.08, 0.10, 620);
+    setTimeout(() => tone(620, 'triangle', 0.09, 0.10, 260), 65);
+    setTimeout(() => tone(260, 'square', 0.10, 0.085, 520), 140);
+  },
   deathFall() {
-    tone(560, 'square', 0.24, 0.095, 110);
-    tone(320, 'sawtooth', 0.26, 0.08, 70);
-    setTimeout(() => tone(125, 'triangle', 0.14, 0.12, 42), 340);
+    SFX.deathWhistle();
   },
   deathKnockback() {
-    tone(240, 'sawtooth', 0.12, 0.11, 75);
-    setTimeout(() => tone(420, 'square', 0.18, 0.085, 150), 65);
+    tone(260, 'sawtooth', 0.10, 0.12, 80);
+    tone(520, 'square', 0.09, 0.09, 880);
   },
   deathLand() {
-    tone(140, 'triangle', 0.12, 0.13, 44);
-    tone(95, 'square', 0.08, 0.08, 40);
+    tone(150, 'triangle', 0.13, 0.15, 42);
+    tone(95, 'sawtooth', 0.09, 0.10, 38);
   },
   gameOver() { tone(240, 'sawtooth', 0.14, 0.09, 130); setTimeout(() => tone(130, 'sawtooth', 0.22, 0.09, 55), 120); },
 };
