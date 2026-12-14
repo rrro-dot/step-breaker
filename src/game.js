@@ -4,6 +4,9 @@ import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
   BREAK_CFG,
+  CRACKED_STAIR_CHANCE,
+  CRACKED_STAIR_DURATION,
+  CRACKED_STAIR_MIN_FLOOR,
   CRUMBLE_LIMIT,
   FIXED_DT,
   FORK_INTERVAL,
@@ -128,6 +131,7 @@ S.isBossShop = false;
 S.currentShopOffers = [];
 
 S.crumbleTimer = 0;
+S.crackedTimer = 0;
 S.landingInputGrace = 0;
 S.landingTimerGrace = 0;
 S.showNextArrowHighlight = false;
@@ -303,6 +307,24 @@ function createStair(idx) {
     else if (er < 0.25) enemy = makeEnemy('crate', 1);
   }
 
+  const isBossWarnFloor = (idx % BOSS_INTERVAL) === (BOSS_INTERVAL - BOSS_APPROACH_STEPS);
+  // 금 간 계단 (30F+ 일반 계단, 적·보스 예고 구간·직전 2연속 금 간 계단 제외)
+  const prev2 = idx >= 2 ? S.stairs[idx - 2] : null;
+  const twoConsecCracked = prev.type === 'cracked' && prev2 && prev2.type === 'cracked';
+  if (
+    idx >= CRACKED_STAIR_MIN_FLOOR &&
+    type === 'normal' &&
+    !enemy &&
+    !isShopFloor &&
+    !isBossWarnFloor &&
+    prev.type !== 'fork' &&
+    !twoConsecCracked &&
+    S.forkSafeFloors <= 0 &&
+    Math.random() < CRACKED_STAIR_CHANCE
+  ) {
+    type = 'cracked';
+  }
+
   let hourglass = false;
   if (idx === 9 || idx === 12) hourglass = true;
   else if (idx >= S.nextHourglassFloor && !enemy && type !== 'fork') {
@@ -312,7 +334,6 @@ function createStair(idx) {
 
   // B-R-E-A-K 알파벳 스폰 (보스 5계단 전 경고 구간 및 보스전 중 제외)
   let breakLetter = null;
-  const isBossWarnFloor = (idx % BOSS_INTERVAL) === (BOSS_INTERVAL - BOSS_APPROACH_STEPS);
   const inBossState = S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO';
   if (!inBossState && !isBossWarnFloor && !isShopFloor && !enemy && !hourglass && idx >= S.nextBreakFloor) {
     breakLetter = BREAK_CFG.letters[S.breakSpawnedIdx];
@@ -321,7 +342,7 @@ function createStair(idx) {
     S.nextBreakFloor = idx + BREAK_CFG.minInterval + Math.floor(Math.random() * span);
   }
 
-  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir, type, crack: 0, enemy, hourglass, breakLetter, pattern: patternKind };
+  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir, type, crack: 0, collapsed: false, enemy, hourglass, breakLetter, pattern: patternKind };
 }
 
 function ensureStairs() {
@@ -382,7 +403,7 @@ function startGame() {
   S.nextBreakFloor = BREAK_CFG.firstFloor;
   S.breakSpawnedIdx = 0;
   S.breakCompleteFlash = 0;
-  S.crumbleTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
+  S.crumbleTimer = 0; S.crackedTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
   PixelFX.clear();
@@ -422,6 +443,7 @@ function triggerManualLightningDash() {
   S.lightningGauge = 0;
   S.lightningReadyNotified = false;
   S.crumbleTimer = 0;
+  S.crackedTimer = 0;
   S.showNextArrowHighlight = false;
   S.state = 'AUTO_MOVE';
   requestInterpSnap(); // 번개 돌진 시작
@@ -689,6 +711,15 @@ function handleStepInput(dx) {
 
 function advanceOneStep(stair, isFork) {
   const prevX = S.player.x, prevY = S.player.y;
+  const prevStair = S.stairs[S.floor];
+  if (prevStair && prevStair.type === 'cracked' && !prevStair.collapsed) {
+    prevStair.collapsed = true;
+    prevStair.crack = 1;
+    SFX.crackedCollapse();
+    PixelFX.stoneDebris(prevStair.x, prevStair.y);
+  }
+  S.crackedTimer = 0;
+
   if (S.feverTimer > 0) {
     S.afterimages.push({ x: prevX, y: prevY, life: 12, kind: 'fever' });
     PixelFX.burst(prevX, prevY - 12, 4, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.trapMid], -1.2);
@@ -698,6 +729,12 @@ function advanceOneStep(stair, isFork) {
   S.player.x = stair.x; S.player.y = stair.y;
   S.player.stepParity = 1 - S.player.stepParity;
   S.player.animState = 'JUMP'; S.player.animTimer = 6;
+
+  if (stair.type === 'cracked' && !stair.collapsed && S.feverTimer <= 0) {
+    stair.crackedSounded = true;
+    SFX.crack();
+    PixelFX.burst(stair.x, stair.y + 4, 4, [PAL.steelMid, PAL.woodDark, PAL.bgMid], 0.4);
+  }
 
   S.combo++;
   if (S.combo > S.maxCombo) S.maxCombo = S.combo;
@@ -1109,10 +1146,17 @@ function updateFixed(dt) {
   }
 
   if (S.state === 'AUTO_MOVE') {
+    S.crackedTimer = 0;
     S.autoMove.timer -= dt;
     if (S.autoMove.timer <= 0) {
       S.autoMove.timer = S.autoMove.interval;
       ensureStairs();
+      const prevStair = S.stairs[S.floor];
+      if (prevStair && prevStair.type === 'cracked' && !prevStair.collapsed) {
+        prevStair.collapsed = true;
+        prevStair.crack = 1;
+        PixelFX.stoneDebris(prevStair.x, prevStair.y);
+      }
       const target = S.stairs[S.floor + 1];
       if (target) {
         if (target.type === 'fork') { target.chosen = 'risk'; reanchorAfterFork(target.index, target.rightX); }
@@ -1162,7 +1206,9 @@ function updateFixed(dt) {
       PixelFX.spark(S.player.x, S.player.y);
     }
 
-    if (S.hasStartedClimbing && S.feverTimer <= 0 && S.landingTimerGrace <= 0) {
+    if (S.feverTimer > 0) {
+      S.crackedTimer = 0;
+    } else if (S.hasStartedClimbing && S.landingTimerGrace <= 0) {
       S.timeGauge -= getDrainPerSec() * dt;
       if (S.timeGauge <= 0) { S.timeGauge = 0; triggerGameOver('시간 게이지가 소진되었습니다!', 'knockback', -S.player.dir); return; }
       const cur = S.stairs[S.floor];
@@ -1171,6 +1217,21 @@ function updateFixed(dt) {
         if (S.crumbleTimer >= CRUMBLE_LIMIT) {
           if (S.shieldStacks > 0) { cur.type = 'gold'; cur.crack = 0; S.crumbleTimer = 0; triggerShieldSave(true); }
           else { triggerGameOver('붕괴 계단이 무너졌습니다!', 'fall', S.player.dir); return; }
+        }
+      } else if (cur && cur.type === 'cracked' && !cur.collapsed) {
+        if (!cur.crackedSounded) {
+          cur.crackedSounded = true;
+          SFX.crack();
+        }
+        S.crackedTimer += dt;
+        cur.crack = Math.min(1, S.crackedTimer / CRACKED_STAIR_DURATION);
+        if (S.crackedTimer >= CRACKED_STAIR_DURATION) {
+          cur.collapsed = true;
+          S.crackedTimer = 0;
+          SFX.crackedCollapse();
+          PixelFX.stoneDebris(cur.x, cur.y);
+          triggerGameOver('금 간 계단이 무너졌습니다!', 'fall', S.player.dir);
+          return;
         }
       }
     }
@@ -1333,26 +1394,80 @@ function drawShieldHUD() {
   }
 }
 
+function drawBossCarpetConnector(prev, cur, ox, oy) {
+  const px = Math.round(ox + prev.x);
+  const py = Math.round(oy + prev.y);
+  const sx = Math.round(ox + cur.x);
+  const sy = Math.round(oy + cur.y);
+  // 직전 보스 계단(px, py)에서 현재 계단(sx, sy)까지 단차를 잇는 연속 픽셀 레드카펫 + 금색 사이드 라인
+  const slices = 8;
+  for (let k = 0; k <= slices; k++) {
+    const t = k / slices;
+    const rx = Math.round(sx + (px - sx) * t);
+    const ry = Math.round(sy + 4 + (py - sy) * t);
+    // 외곽선 + #8f173c 바탕 + #ff3b6b 중앙 카펫 면 + 좌우 #ffd952/#c9881a 금색 사이드 라인
+    rect(rx - 19, ry, 38, 5, PAL.void);
+    rect(rx - 17, ry, 34, 4, PAL.trapBot);
+    rect(rx - 11, ry, 22, 4, PAL.trapMid);
+    rect(rx - 17, ry, 2, 4, PAL.goldMid);
+    rect(rx - 15, ry, 2, 4, PAL.goldBot);
+    rect(rx + 15, ry, 2, 4, PAL.goldMid);
+    rect(rx + 13, ry, 2, 4, PAL.goldBot);
+  }
+}
+
 function drawBossCarpetStair(s, ox, oy, isNext) {
   const sx = Math.round(ox + s.x);
   const sy = Math.round(oy + s.y);
-  // 어두운 철제 프레임 + 철제 리벳 브래킷 (20색 PAL 엄수)
+  const isBossGate = s.index > 0 && s.index % BOSS_INTERVAL === 0;
+  const prev = s.index > 0 ? S.stairs[s.index - 1] : null;
+  const isFirstCarpet = !prev || prev.type !== 'boss_carpet';
+
+  // 어두운 철제 프레임 + 리벳 브래킷 (좌우 가장자리)
   rect(sx - 25, sy - 2, 50, 19, isNext ? PAL.goldHi : PAL.void);
   rect(sx - 23, sy, 46, 15, PAL.bgDark);
-  rect(sx - 23, sy + 9, 46, 6, PAL.void);
-  // 좌우 철제 프레임 기둥 & 리벳
+  rect(sx - 23, sy + 10, 46, 5, PAL.void);
   rect(sx - 23, sy, 5, 15, PAL.bgMid);
   rect(sx + 18, sy, 5, 15, PAL.bgMid);
   rect(sx - 22, sy + 2, 3, 3, PAL.steelMid);
   rect(sx + 19, sy + 2, 3, 3, PAL.steelMid);
   rect(sx - 22, sy + 10, 3, 3, PAL.steelMid);
   rect(sx + 19, sy + 10, 3, 3, PAL.steelMid);
-  // 붉은 카펫 상판 + 황금 테두리 트림
-  rect(sx - 18, sy, 36, 7, PAL.trapMid);
-  rect(sx - 16, sy + 7, 32, 4, PAL.trapBot);
-  rect(sx - 18, sy, 2, 11, PAL.goldMid);
-  rect(sx + 16, sy, 2, 11, PAL.goldMid);
-  rect(sx - 16, sy, 32, 2, PAL.goldHi);
+
+  // 연속 레드카펫 상판 (#8f173c 바탕 + 중앙 #ff3b6b 카펫 면 + 좌우 #ffd952/#c9881a 금색 테두리)
+  rect(sx - 18, sy - 1, 36, 14, PAL.trapBot);
+  rect(sx - 12, sy - 1, 24, 12, PAL.trapMid);
+  rect(sx - 18, sy - 1, 2, 14, PAL.goldMid);
+  rect(sx - 16, sy - 1, 2, 14, PAL.goldBot);
+  rect(sx + 16, sy - 1, 2, 14, PAL.goldMid);
+  rect(sx + 14, sy - 1, 2, 14, PAL.goldBot);
+  // 계단 모서리 하이라이트 라인 (단차 입체감)
+  rect(sx - 14, sy, 28, 2, PAL.trapMid);
+  rect(sx - 16, sy + 9, 32, 2, PAL.trapBot);
+  if (isFirstCarpet) {
+    // 레드카펫 시작단 금색 끝단 트림
+    rect(sx - 18, sy + 11, 36, 2, PAL.goldMid);
+    rect(sx - 16, sy + 13, 32, 2, PAL.goldBot);
+  }
+
+  // 보스 층 도달 마지막 발판: 금색 술(Tassel) 픽셀 디테일로 보스 입구 강조
+  if (isBossGate) {
+    const twinkle = (S.tickCount >> 3) % 2 === 0;
+    // 상단·하단 왕실 금색 테두리 바
+    rect(sx - 18, sy - 3, 36, 3, PAL.goldMid);
+    rect(sx - 16, sy - 2, 32, 1, twinkle ? PAL.goldHi : PAL.goldBot);
+    rect(sx - 18, sy + 10, 36, 2, PAL.goldMid);
+    // 앞쪽 금색 술(Tassel) 7가닥 픽셀 장식
+    for (let tx = -15; tx <= 15; tx += 5) {
+      const tipCol = ((tx + (twinkle ? 5 : 0)) % 10 === 0) ? PAL.goldHi : PAL.goldMid;
+      rect(sx + tx - 1, sy + 12, 3, 6, PAL.void);
+      rect(sx + tx - 1, sy + 12, 2, 2, PAL.goldBot);
+      rect(sx + tx - 1, sy + 14, 2, 3, tipCol);
+    }
+    // 좌우 입구 모서리 큰 금색 술 장식
+    rect(sx - 20, sy - 4, 4, 4, PAL.goldHi);
+    rect(sx + 16, sy - 4, 4, 4, PAL.goldHi);
+  }
 
   if (s.index === S.targetFlagFloor) {
     rect(sx + 18, sy - 28, 2, 28, PAL.white);
@@ -1456,7 +1571,17 @@ function render() {
 
   const isTele = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
   const wSteps = getWarpSteps();
-  for (let i = Math.max(0, S.floor - 10); i <= Math.min(S.stairs.length - 1, S.floor + 22); i++) {
+  const minI = Math.max(0, S.floor - 10);
+  const maxI = Math.min(S.stairs.length - 1, S.floor + 22);
+  // 1패스: 연속 보스 레드카펫 단차 연결부 먼저 렌더해 끊김 없이 이어지도록 처리
+  for (let i = minI; i <= maxI; i++) {
+    const st = S.stairs[i];
+    if (st.type === 'boss_carpet' && i > 0 && S.stairs[i - 1].type === 'boss_carpet') {
+      drawBossCarpetConnector(S.stairs[i - 1], st, ox, oy);
+    }
+  }
+  // 2패스: 각 계단 상판 + 알파벳 아이템 렌더
+  for (let i = minI; i <= maxI; i++) {
     const st = S.stairs[i];
     if (st.type === 'boss_carpet') drawBossCarpetStair(st, ox, oy, i === S.floor + 1);
     else drawStair(st, ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);

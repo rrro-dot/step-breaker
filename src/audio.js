@@ -118,6 +118,14 @@ const SFX = {
       }, i * 48);
     });
   },
+  crack() {
+    tone(520, 'square', 0.04, 0.095, 210);
+    setTimeout(() => tone(310, 'sawtooth', 0.05, 0.085, 130), 28);
+  },
+  crackedCollapse() {
+    tone(220, 'sawtooth', 0.09, 0.10, 72);
+    setTimeout(() => tone(140, 'triangle', 0.11, 0.09, 48), 35);
+  },
   gameOver() { tone(240, 'sawtooth', 0.14, 0.09, 130); setTimeout(() => tone(130, 'sawtooth', 0.22, 0.09, 55), 120); },
 };
 

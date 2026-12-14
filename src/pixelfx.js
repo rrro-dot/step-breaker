@@ -97,6 +97,23 @@ const PixelFX = {
       x, y: y - 6, vx: dir * 3.8, vy: -6.4, rot: 0, kind: 'shoe', steel, life: 58,
     });
   },
+  stoneDebris(x, y) {
+    const cols = [PAL.woodDark, PAL.steelMid, PAL.bgMid];
+    for (let i = 0; i < 6; i++) {
+      const side = i < 3 ? -1 : 1;
+      this.projectiles.push({
+        x: x + (i - 2.5) * 6,
+        y: y + 4 + (i % 2) * 3,
+        vx: side * (0.7 + Math.random() * 1.4),
+        vy: -1.6 - Math.random() * 1.8,
+        rot: i % 4,
+        kind: 'stone',
+        col: cols[i % cols.length],
+        life: 32 + Math.floor(Math.random() * 10),
+      });
+    }
+    this.burst(x, y + 6, 8, [PAL.steelMid, PAL.woodDark, PAL.bgMid], -0.8);
+  },
   update() {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -155,6 +172,11 @@ const PixelFX = {
         const h = pr.rot % 2 === 0 ? 6 : 10;
         rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
         rect(px - w / 2, py - h / 2, w, h, PAL.steelMid);
+      } else if (pr.kind === 'stone') {
+        const w = pr.rot % 2 === 0 ? 8 : 6;
+        const h = pr.rot % 2 === 0 ? 6 : 8;
+        rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
+        rect(px - w / 2, py - h / 2, w, h, pr.col || PAL.woodDark);
       } else if (pr.kind === 'shoe') {
         const horiz = pr.rot % 2 === 0;
         const w = horiz ? 12 : 7;
@@ -496,6 +518,68 @@ function drawStair(s, ox, oy, isNext, isTele) {
     if (!s.chosen || s.chosen === 'risk') {
       rect(rx - 24, sy - 2, 48, 18, PAL.void); rect(rx - 22, sy, 44, 14, PAL.goldMid);
       if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi; ctx.fillText('💰 위험', rx, sy - 6); }
+    }
+    return;
+  }
+
+  if (s.type === 'cracked') {
+    const baseSx = Math.round(ox + s.x);
+    if (s.collapsed) {
+      // 붕괴된 금 간 계단: 양쪽 부서진 작은 돌 조각 잔해만 표시
+      rect(baseSx - 22, sy + 2, 7, 6, PAL.void);
+      rect(baseSx - 21, sy + 3, 5, 4, PAL.bgMid);
+      rect(baseSx + 15, sy + 3, 7, 6, PAL.void);
+      rect(baseSx + 16, sy + 4, 5, 4, PAL.woodDark);
+      return;
+    }
+    const activeCrack = (s.index === S.floor && S.crackedTimer > 0 && S.feverTimer <= 0 && S.state === 'PLAYING') || s.crack > 0;
+    const shakeX = activeCrack ? (S.tickCount % 2 === 0 ? 2 : -2) : 0;
+    const sx = baseSx + shakeX;
+    const crackCol = activeCrack
+      ? (S.tickCount % 6 < 3 ? PAL.flameMid : PAL.trapMid)
+      : PAL.void;
+    // 갈라진 석재/목재 톤 (#9fb4c7 상판 · #6e3d19 중판 · #2a2052 하단 그림자)
+    rect(sx - 24, sy - 2, 48, 18, isTele ? PAL.goldMid : (isNext ? PAL.cyanMid : PAL.void));
+    rect(sx - 22, sy, 44, 5, isTele ? PAL.white : PAL.steelMid);
+    rect(sx - 22, sy + 5, 44, 6, PAL.woodDark);
+    rect(sx - 22, sy + 11, 44, 3, PAL.bgMid);
+    // 상판 양쪽 석재/목재 결 디테일
+    rect(sx - 18, sy + 2, 8, 2, PAL.woodDark);
+    rect(sx + 10, sy + 2, 8, 2, PAL.bgMid);
+    // 중앙 지그재그 픽셀 균열선 (#0f0c1d → 착지 시 #ff7a29 / #ff3b6b 고속 점멸)
+    rect(sx - 2, sy, 4, 3, crackCol);
+    rect(sx, sy + 3, 4, 3, crackCol);
+    rect(sx - 3, sy + 6, 5, 3, crackCol);
+    rect(sx - 1, sy + 9, 4, 3, crackCol);
+    rect(sx - 4, sy + 12, 4, 2, crackCol);
+    rect(sx - 8, sy + 2, 4, 2, crackCol);
+    rect(sx + 5, sy + 6, 4, 2, crackCol);
+
+    if (s.crack > 0) {
+      rect(sx - 22, sy + 17, 44, 5, PAL.void);
+      rect(sx - 21, sy + 18, Math.round(42 * (1 - s.crack)), 3, crackCol);
+    }
+    if (s.hourglass) {
+      const hy = sy - 14 + Math.round(Math.sin(S.tickCount * 0.16) * 2);
+      rect(sx - 8, hy - 8, 16, 16, PAL.void);
+      rect(sx - 6, hy - 6, 12, 3, PAL.goldMid); rect(sx - 6, hy + 3, 12, 3, PAL.goldMid);
+      rect(sx - 4, hy - 3, 8, 6, PAL.cyanMid);
+    }
+    if (s.index === S.targetFlagFloor) {
+      rect(sx + 18, sy - 28, 2, 28, PAL.white);
+      rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
+      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
+      ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
+    }
+    if (isNext) {
+      const arrow = s.dirFromPrev === -1 ? '◀' : '▶';
+      const ay = sy - 8;
+      if (S.showNextArrowHighlight) {
+        rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
+        ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
+      } else {
+        ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.cyanMid; ctx.fillText(arrow, sx, ay);
+      }
     }
     return;
   }
