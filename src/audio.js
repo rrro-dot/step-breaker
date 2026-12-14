@@ -61,6 +61,10 @@ const SFX = {
     tone(160, 'triangle', 0.07, 0.12, 65);
     setTimeout(() => tone(f * 2, 'triangle', 0.08, 0.08, f * 2.25), 28);
   },
+  feverMistake() {
+    tone(175, 'sawtooth', 0.085, 0.11, 95);
+    tone(130, 'square', 0.095, 0.085, 76);
+  },
   best() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 'square', 0.10, 0.08), i * 50)); },
   bossWarn() { [220, 165, 220, 165].forEach((f, i) => setTimeout(() => tone(f, 'sawtooth', 0.11, 0.10, f * 0.85), i * 140)); },
   parry() { tone(784, 'square', 0.08, 0.11, 1568); setTimeout(() => tone(1174, 'triangle', 0.10, 0.09, 1760), 35); },

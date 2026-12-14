@@ -8,6 +8,10 @@ import {
   CRACKED_STAIR_DURATION,
   CRACKED_STAIR_MIN_FLOOR,
   CRUMBLE_LIMIT,
+  DYING_CFG,
+  FEVER_DURATION,
+  FEVER_MISTAKE_PENALTY,
+  FEVER_STAGGER_DURATION,
   FIXED_DT,
   FORK_INTERVAL,
   FORK_OFFSET,
@@ -66,8 +70,6 @@ const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 // =====================================================================
 // 6. GAME STATE
 // =====================================================================
-const DYING_CFG = { duration: 1.4, skipAfter: 0.45, hitStop: 0.07, flashFrames: 2, hangTime: 0.28 };
-
 function createEmptyDying() {
   return {
     kind: 'fall', phase: 'hang', reason: '', elapsed: 0, dir: 1,
@@ -100,6 +102,7 @@ S.bossKOs = 0;
 S.timeGauge = 100;
 S.feverGauge = 0;
 S.feverTimer = 0;
+S.feverStaggerTimer = 0;
 S.lightningGauge = 0;
 S.lightningReadyNotified = false;
 S.lastBossCountdown = 0;
@@ -380,6 +383,7 @@ function startGame() {
   S.timeGauge = 100;
   S.feverGauge = S.selectedTrait === 'speed' ? 40 : 0;
   S.feverTimer = 0;
+  S.feverStaggerTimer = 0;
   S.lightningGauge = 0;
   S.lightningReadyNotified = false;
   S.lastBossCountdown = 0;
@@ -445,6 +449,7 @@ function triggerManualLightningDash() {
   S.lightningReadyNotified = false;
   S.crumbleTimer = 0;
   S.crackedTimer = 0;
+  S.feverStaggerTimer = 0;
   S.showNextArrowHighlight = false;
   S.state = 'AUTO_MOVE';
   requestInterpSnap(); // 번개 돌진 시작
@@ -570,7 +575,8 @@ function notifyShieldBroken(cx, cy) {
 
 function activateFever() {
   S.feverGauge = 0;
-  S.feverTimer = 4.5;
+  S.feverTimer = FEVER_DURATION;
+  S.feverStaggerTimer = 0;
   S.timeGauge = Math.min(100, S.timeGauge + 10);
   S.cam.shake = 8;
   SFX.fever();
@@ -620,6 +626,7 @@ function handleStepInput(dx) {
     return;
   }
   if (S.state !== 'PLAYING') return;
+  if (S.feverStaggerTimer > 0) return;
 
   S.hasStartedClimbing = true;
   ensureStairs();
@@ -660,15 +667,27 @@ function handleStepInput(dx) {
   // Wrong Direction
   if (dx !== neededDir) {
     if (S.feverTimer > 0) {
-      S.crumbleTimer = 0; S.showNextArrowHighlight = false; S.player.dir = neededDir;
-      flashBorder(PAL.flameMid, 0.22);
-      showBanner('🔥 피버 자동보정!', '오입력 자동 돌파', PAL.flameMid, PAL.white, 0.75);
-      if (nextStair.enemy && nextStair.enemy.hp > 0) {
-        const wasHeavy = nextStair.enemy.maxHp >= 2;
-        const k = nextStair.enemy.kind; nextStair.enemy = null;
-        SFX.feverHit(S.combo); grantEnemyKORewards(k, nextStair.x, nextStair.y, neededDir, wasHeavy);
+      // 피버 오입력: 즉사(DYING) 면제 + 전체 피버 게이지 28% 즉시 차감 + 0.10초 삐끗 경직 + MISS!
+      S.feverTimer = Math.max(0, S.feverTimer - FEVER_DURATION * FEVER_MISTAKE_PENALTY);
+      S.feverStaggerTimer = FEVER_STAGGER_DURATION;
+      S.player.hitFlash = 6;
+      S.player.lungeX = -dx * 4;
+      S.cam.shake = 5;
+      S.cam.punchX = -dx * 2;
+      SFX.feverMistake();
+      vibrate(HAPTIC_CFG.light);
+      flashBorder(PAL.trapMid, 0.18);
+      PixelFX.burst(S.player.x, S.player.y - 16, 6, [PAL.white, PAL.trapMid], -1.2);
+      PixelFX.text(S.player.x, S.player.y - 42, 'MISS!', PAL.trapMid, true);
+      if (S.feverTimer <= 0) {
+        S.feverTimer = 0;
+        S.feverGauge = 0;
+        restoreUnreachedMeltedEnemies();
+        PixelFX.text(S.player.x, S.player.y - 26, 'FEVER END!', PAL.white, false);
+      } else {
+        PixelFX.text(S.player.x, S.player.y - 26, '-28% FEVER', PAL.white, false);
       }
-      advanceOneStep(nextStair, false);
+      updatePanel();
       return;
     }
     if (S.landingInputGrace > 0) {
@@ -978,7 +997,7 @@ function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
     reason,
     elapsed: 0,
     dir: moveDir,
-    vx: isKnock ? moveDir * 7.8 : 0,
+    vx: isKnock ? moveDir * 7.4 : 0,
     vy: isKnock ? -9.6 : 0,
     rot: 0,
     rotDir: moveDir,
@@ -1033,28 +1052,28 @@ function updateFixed(dt) {
     const dy = S.dying;
     if (dy.kind === 'fall') {
       if (dy.phase === 'hang') {
-        // 1단계 (0.0~0.28초): 중력 없이 허공 정지 + 땀방울 비산
+        // 1단계 (0.0~0.35초): 중력 없이 허공 정지 + 땀방울 비산
         if (S.tickCount % 3 === 0) PixelFX.sweat(S.player.x, S.player.y);
         if (dy.elapsed >= DYING_CFG.hangTime) {
           dy.phase = 'fall';
-          dy.vx = dy.dir * 1.9;
-          dy.vy = 1.2;
+          dy.vx = dy.dir * 1.7;
+          dy.vy = 1.0;
           dy.shoeLost = true;
           SFX.deathWhistle();
           PixelFX.flyShoe(S.player.x, S.player.y, -dy.dir, S.builds.steelBoots > 0);
           PixelFX.burst(S.player.x, S.player.y - 12, 10, [PAL.white, PAL.cyanMid, PAL.stairTop], -1.8);
         }
       } else {
-        // 2단계 (0.28~1.4초): 고속 회전 추락 + 하단 1회 코믹 바운스(boing) + 먼지 구름
-        dy.vy += 0.48;
+        // 2단계 (0.35~1.85초): 고속 회전 추락 + 하단 1회 코믹 바운스(boing) + 먼지 구름
+        dy.vy += 0.34;
         S.player.x += dy.vx;
         S.player.y += dy.vy;
         if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
         if (!dy.bounced && (S.player.y - S.cam.y) >= 176 && dy.vy > 0) {
           dy.bounced = true;
           S.player.y = S.cam.y + 176;
-          dy.vy = -8.8;
-          dy.vx = -dy.vx * 0.7;
+          dy.vy = -9.4;
+          dy.vx = -dy.vx * 0.72;
           dy.rotDir = -dy.rotDir;
           S.cam.shake = 7;
           SFX.deathBoing();
@@ -1071,9 +1090,9 @@ function updateFixed(dt) {
         }
       }
     } else {
-      // 시간 초과 / 보스 패배: 핀볼 벽 튕김 + 착지 납작 스쿼시 + 뻗기
+      // 시간 초과 / 보스 패배: 핀볼 벽 튕김 + 착지 납작 스쿼시 + 뻗기 (1.85초 비율 맞춤)
       if (!dy.landed) {
-        dy.vy += 0.36;
+        dy.vy += 0.26;
         S.player.x += dy.vx;
         S.player.y += dy.vy;
         if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
@@ -1081,7 +1100,7 @@ function updateFixed(dt) {
         const relX = S.player.x - S.cam.x;
         if (relX <= -wallLimit && dy.vx < 0) {
           S.player.x = S.cam.x - wallLimit;
-          dy.vx = -dy.vx * 0.74;
+          dy.vx = -dy.vx * 0.78;
           dy.rotDir = -dy.rotDir;
           dy.wallBounces++;
           S.cam.shake = 8;
@@ -1091,7 +1110,7 @@ function updateFixed(dt) {
           PixelFX.burst(S.player.x, S.player.y - 16, 12, [PAL.white, PAL.goldHi, PAL.trapMid], -1.2);
         } else if (relX >= wallLimit && dy.vx > 0) {
           S.player.x = S.cam.x + wallLimit;
-          dy.vx = -dy.vx * 0.74;
+          dy.vx = -dy.vx * 0.78;
           dy.rotDir = -dy.rotDir;
           dy.wallBounces++;
           S.cam.shake = 8;
@@ -1105,7 +1124,7 @@ function updateFixed(dt) {
           dy.vx = 0;
           dy.vy = 0;
           dy.landed = true;
-          dy.squashTimer = 11;
+          dy.squashTimer = 14;
           S.cam.shake = 7;
           SFX.deathLand();
           PixelFX.burst(S.player.x, S.player.y - 4, 14, [PAL.stairTop, PAL.white, PAL.goldHi], -1.8);
@@ -1201,6 +1220,7 @@ function updateFixed(dt) {
   } else if (S.state === 'PLAYING') {
     if (S.landingInputGrace > 0) S.landingInputGrace = Math.max(0, S.landingInputGrace - dt);
     if (S.landingTimerGrace > 0) S.landingTimerGrace = Math.max(0, S.landingTimerGrace - dt);
+    if (S.feverStaggerTimer > 0) S.feverStaggerTimer = Math.max(0, S.feverStaggerTimer - dt);
 
     // 번개 게이지 100% READY 시 캐릭터 주변 간헐적 전기 스파크 파티클 (노랑/흰색/시안 PAL)
     if (S.lightningGauge >= LIGHTNING_CFG.chargeMax && S.tickCount % 5 === 0) {
@@ -1716,7 +1736,7 @@ function render() {
     ctx.fillText('🔥 TIME FREEZE', W / 2, 21);
   }
   rect(12, 28, W - 24, 6, PAL.bgDark);
-  rect(12, 28, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / 4.5 : S.feverGauge / 100) * (W - 24)), 6, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
+  rect(12, 28, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), 6, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
 
   ctx.font = "bold 13px 'Galmuri11', monospace"; ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
   ctx.fillText(`${S.floor}F`, 12, 51);
@@ -1846,7 +1866,7 @@ if (btnLightning) {
   btnLightning.addEventListener('pointercancel', upLightning);
 }
 
-// 사망 연출(DYING) 중 0.45초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
+// 사망 연출(DYING) 중 0.60초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
 if (viewportWrap) {
   viewportWrap.addEventListener('pointerdown', (e) => {
     if (S.state === 'DYING' && trySkipDying()) e.preventDefault();
