@@ -18,6 +18,7 @@ let boss = {
   bombs: [], enraged: false, throwCooldown: 0.25, queuedThrow: null,
   kickStreak: 0, throwAnimDir: 0, throwAnimTimer: 0, lastThrowLane: 0, doubleToggle: true,
   zoneFlashL: 0, zoneFlashR: 0,
+  engagedGateFloor: 0,
 };
 
 function rollGuardCooldown() {
@@ -77,8 +78,9 @@ function startBossStage(bossType) {
   boss.bombs = []; boss.enraged = false; boss.throwCooldown = 0.25; boss.queuedThrow = null;
   boss.kickStreak = 0; boss.throwAnimDir = 0; boss.throwAnimTimer = 0; boss.lastThrowLane = 0;
   boss.doubleToggle = true; boss.zoneFlashL = 0; boss.zoneFlashR = 0;
+  boss.engagedGateFloor = S.floor;
 
-  S.autoMove.remaining = 0; S.crumbleTimer = 0; S.hitStopTimer = 0; S.banner.timer = 0; PixelFX.clear();
+  S.autoMove.remaining = 0; S.crumbleTimer = 0; S.crackedTimer = 0; S.hitStopTimer = 0; S.banner.timer = 0; PixelFX.clear();
   S.state = 'BOSS_INTRO';
   requestInterpSnap(); // 보스 진입
   SFX.bossWarn();
@@ -870,4 +872,122 @@ function renderBossArena() {
   drawFeverFrame();
 }
 
-export { boss, exitBossToStairs, finishBossStage, handleBossInput, renderBossArena, startBossStage, updateBossFight };
+// =====================================================================
+// 11B. 보스 문턱 대기용 미니 보스 외형 명세 및 2프레임 대기 렌더러 (20색 PAL)
+// =====================================================================
+const MINI_BOSS_SPECS = {
+  iron_giant: { body: PAL.steelMid, accent: PAL.cyanMid, eye: PAL.trapMid, crown: PAL.steelMid },
+  slime_king: { body: PAL.limeMid, accent: PAL.limeHi, eye: PAL.void, crown: PAL.goldMid },
+  bomb_lord:  { body: PAL.limeMid, accent: PAL.woodDark, eye: PAL.goldHi, crown: PAL.goldMid },
+};
+
+function shouldShowWaitingMiniBoss(gateFloor) {
+  if (!gateFloor || gateFloor <= 0) return false;
+  if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') return false;
+  if (gateFloor < S.nextBossFloor) return false;
+  if (boss.engagedGateFloor === gateFloor) return false;
+  return S.floor < gateFloor;
+}
+
+function drawWaitingMiniBoss(bossType, sx, sy, tickCount = S.tickCount) {
+  const f = (tickCount >> 4) & 1; // 2프레임 대기 모션 (통통 튀기 / 무기·방패 흔들기)
+  const cx = Math.round(sx);
+  const by = Math.round(sy - 1);
+
+  if (bossType === 'iron_giant') {
+    const bob = f ? -2 : 0;
+    const shieldLift = f ? -4 : 0;
+    // 강철 거인 미니 몸통 & 투구
+    rect(cx - 12, by - 22 + bob, 24, 22, PAL.void);
+    rect(cx - 10, by - 20 + bob, 20, 18, PAL.steelMid);
+    rect(cx - 8, by - 18 + bob, 16, 4, PAL.white);
+    rect(cx - 8, by - 29 + bob, 16, 9, PAL.void);
+    rect(cx - 6, by - 27 + bob, 12, 7, PAL.steelMid);
+    rect(cx - 5, by - 25 + bob, 10, 3, PAL.void);
+    rect(cx - 4, by - 24 + bob, 3, 2, PAL.trapMid);
+    rect(cx + 1, by - 24 + bob, 3, 2, PAL.trapMid);
+    // 오른쪽 소형 강철 방패 흔들기 (2프레임)
+    rect(cx + 9, by - 20 + shieldLift, 9, 16, PAL.void);
+    rect(cx + 10, by - 19 + shieldLift, 7, 14, PAL.steelMid);
+    rect(cx + 12, by - 16 + shieldLift, 3, 8, PAL.cyanMid);
+    rect(cx + 13, by - 14 + shieldLift, 1, 4, PAL.white);
+    // 왼쪽 주먹
+    rect(cx - 16, by - 14 - bob, 6, 7, PAL.void);
+    rect(cx - 15, by - 13 - bob, 4, 5, PAL.steelMid);
+    return;
+  }
+
+  if (bossType === 'bomb_lord') {
+    const bob = f ? -2 : 0;
+    const armLift = f ? -5 : 0;
+    // 뾰족 고블린 귀
+    rect(cx - 15, by - 23 + bob, 6, 5, PAL.void);
+    rect(cx - 14, by - 22 + bob, 5, 3, PAL.limeMid);
+    rect(cx + 9, by - 23 + bob, 6, 5, PAL.void);
+    rect(cx + 9, by - 22 + bob, 5, 3, PAL.limeMid);
+    // 갑옷 조끼 몸통
+    rect(cx - 11, by - 14 + bob, 22, 14, PAL.void);
+    rect(cx - 9, by - 12 + bob, 18, 10, PAL.woodDark);
+    rect(cx - 8, by - 7 + bob, 16, 3, PAL.goldBot);
+    rect(cx - 2, by - 7 + bob, 4, 3, PAL.goldMid);
+    // 고블린 머리 + 왕관
+    rect(cx - 10, by - 26 + bob, 20, 14, PAL.void);
+    rect(cx - 8, by - 24 + bob, 16, 10, PAL.limeMid);
+    rect(cx - 8, by - 17 + bob, 16, 3, PAL.mintMid);
+    rect(cx - 6, by - 22 + bob, 4, 3, PAL.void);
+    rect(cx + 2, by - 22 + bob, 4, 3, PAL.void);
+    rect(cx - 5, by - 21 + bob, 2, 2, PAL.goldHi);
+    rect(cx + 3, by - 21 + bob, 2, 2, PAL.goldHi);
+    rect(cx - 7, by - 32 + bob, 14, 7, PAL.void);
+    rect(cx - 6, by - 30 + bob, 12, 4, PAL.goldMid);
+    rect(cx - 6, by - 33 + bob, 3, 3, PAL.goldHi);
+    rect(cx - 1, by - 34 + bob, 3, 4, PAL.goldHi);
+    rect(cx + 3, by - 33 + bob, 3, 3, PAL.goldHi);
+    // 머리 위로 흔드는 미니 폭탄 + 심지 불꽃 (2프레임)
+    const bx = cx + 12, bby = by - 22 + armLift;
+    rect(bx - 5, bby - 5, 10, 10, PAL.void);
+    rect(bx - 4, bby - 4, 8, 8, PAL.bgLight);
+    rect(bx - 2, bby - 2, 2, 2, PAL.white);
+    rect(bx - 1, bby - 8, 2, 3, PAL.goldMid);
+    rect(bx - 2, bby - 10, 4, 3, f ? PAL.flameMid : PAL.goldHi);
+    return;
+  }
+
+  // 쌍두 슬라임 킹: 통통 튀는 슬라임 본체 + 왕관 + 양 주먹 2프레임 교대
+  const bob = f ? -3 : 0;
+  const w = f ? 22 : 26;
+  const h = f ? 18 : 15;
+  const halfW = Math.floor(w / 2);
+  rect(cx - halfW - 2, by - h - 2 + bob, w + 4, h + 4, PAL.void);
+  rect(cx - halfW, by - h + bob, w, h, PAL.limeMid);
+  rect(cx - halfW + 2, by - h + 2 + bob, w - 4, 4, PAL.limeHi);
+  // 눈
+  rect(cx - 6, by - h + 6 + bob, 3, 4, PAL.void);
+  rect(cx + 3, by - h + 6 + bob, 3, 4, PAL.void);
+  // 황금 왕관
+  rect(cx - 7, by - h - 8 + bob, 14, 7, PAL.void);
+  rect(cx - 6, by - h - 6 + bob, 12, 5, PAL.goldMid);
+  rect(cx - 6, by - h - 9 + bob, 3, 3, PAL.goldHi);
+  rect(cx - 1, by - h - 10 + bob, 3, 4, PAL.goldHi);
+  rect(cx + 3, by - h - 9 + bob, 3, 3, PAL.goldHi);
+  // 양 주먹 교대 흔들기
+  const lY = by - 10 + (f ? -4 : 1);
+  const rY = by - 10 + (f ? 1 : -4);
+  rect(cx - halfW - 7, lY - 3, 7, 7, PAL.void);
+  rect(cx - halfW - 6, lY - 2, 5, 5, PAL.limeMid);
+  rect(cx + halfW, rY - 3, 7, 7, PAL.void);
+  rect(cx + halfW + 1, rY - 2, 5, 5, PAL.limeMid);
+}
+
+export {
+  MINI_BOSS_SPECS,
+  boss,
+  drawWaitingMiniBoss,
+  exitBossToStairs,
+  finishBossStage,
+  handleBossInput,
+  renderBossArena,
+  shouldShowWaitingMiniBoss,
+  startBossStage,
+  updateBossFight,
+};

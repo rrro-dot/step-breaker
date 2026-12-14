@@ -33,7 +33,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
-import { boss, exitBossToStairs, handleBossInput, renderBossArena, startBossStage, updateBossFight } from './boss.js';
+import { boss, drawWaitingMiniBoss, exitBossToStairs, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
 // 공유 런 상태(S) — 여러 모듈이 읽고 쓰는 런 상태. 아래 6. GAME STATE에서 원래 순서대로 초기화됨
@@ -404,6 +404,7 @@ function startGame() {
   S.breakSpawnedIdx = 0;
   S.breakCompleteFlash = 0;
   S.crumbleTimer = 0; S.crackedTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
+  boss.engagedGateFloor = 0;
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
   PixelFX.clear();
@@ -1394,6 +1395,91 @@ function drawShieldHUD() {
   }
 }
 
+function drawBossDungeonArch(s, ox, oy) {
+  const sx = Math.round(ox + s.x);
+  const sy = Math.round(oy + s.y);
+  const f = (S.tickCount >> 3) & 1; // 2프레임 교차 횃불 점멸
+
+  // 아치 외곽 윤곽 (#0f0c1d) — 계단·플레이어 뒤쪽 배경 레이어에 배치
+  rect(sx - 44, sy - 64, 88, 68, PAL.void);
+  rect(sx - 38, sy - 72, 76, 10, PAL.void);
+  rect(sx - 28, sy - 78, 56, 8, PAL.void);
+
+  // 아치 상부 석재/철제 크라운 (#1a1433 · #2a2052 · #433575)
+  rect(sx - 42, sy - 62, 84, 64, PAL.bgDark);
+  rect(sx - 36, sy - 70, 72, 10, PAL.bgDark);
+  rect(sx - 26, sy - 76, 52, 8, PAL.bgMid);
+  // 아치 상부 키스톤 & 철제 테두리 하이라이트
+  rect(sx - 24, sy - 74, 48, 3, PAL.bgLight);
+  rect(sx - 34, sy - 68, 68, 3, PAL.bgMid);
+  rect(sx - 7, sy - 76, 14, 14, PAL.bgMid);
+  rect(sx - 5, sy - 74, 10, 10, PAL.bgLight);
+  rect(sx - 3, sy - 72, 6, 4, PAL.bgMid);
+
+  // 좌우 석재 기둥 벽돌 디테일 (#1a1433 · #2a2052 · #433575)
+  for (const side of [-1, 1]) {
+    const px = side === -1 ? sx - 42 : sx + 24;
+    rect(px, sy - 62, 18, 64, PAL.bgDark);
+    for (let row = 0; row < 5; row++) {
+      const by = sy - 58 + row * 12;
+      rect(px + 2, by, 14, 10, row % 2 === 0 ? PAL.bgMid : PAL.bgDark);
+      rect(px + 2, by, 14, 2, PAL.bgLight);
+      rect(px + (row % 2 === 0 ? 8 : 5), by + 2, 2, 8, PAL.void);
+    }
+    // 아치 안쪽 베벨 테두리
+    const innerX = side === -1 ? sx - 26 : sx + 24;
+    rect(innerX, sy - 56, 2, 58, PAL.bgLight);
+  }
+
+  // 어두운 던전 입구 개구부 (#0f0c1d + 안쪽 깊이 톤 #1a1433)
+  rect(sx - 24, sy - 54, 48, 56, PAL.void);
+  rect(sx - 20, sy - 60, 40, 8, PAL.void);
+  rect(sx - 14, sy - 64, 28, 6, PAL.void);
+  rect(sx - 18, sy - 50, 36, 50, PAL.bgDark);
+  rect(sx - 14, sy - 46, 28, 46, PAL.void);
+
+  // 철제 창살(Portcullis) 상단 이빨 디테일
+  for (let gx = -18; gx <= 18; gx += 9) {
+    rect(sx + gx - 1, sy - 56, 3, 10, PAL.bgLight);
+    rect(sx + gx, sy - 46, 1, 3, PAL.bgMid);
+  }
+  rect(sx - 20, sy - 52, 40, 2, PAL.bgMid);
+
+  // 던전 입구 안쪽으로 이어지는 레드카펫 바닥 연장
+  rect(sx - 16, sy - 8, 32, 10, PAL.trapBot);
+  rect(sx - 11, sy - 8, 22, 10, PAL.trapMid);
+  rect(sx - 16, sy - 8, 2, 10, PAL.goldMid);
+  rect(sx + 14, sy - 8, 2, 10, PAL.goldMid);
+
+  // 양쪽 기둥 픽셀 횃불 2개 (#ff7a29 / #ffd952 / #fff3a1 2프레임 교차 점멸)
+  for (const side of [-1, 1]) {
+    const tx = sx + side * 33;
+    const ty = sy - 38;
+    // 철제 브래킷 & 나무 손잡이
+    rect(tx - 3, ty + 2, 6, 10, PAL.void);
+    rect(tx - 2, ty + 3, 4, 8, PAL.woodDark);
+    rect(tx - 4, ty, 8, 4, PAL.bgLight);
+    rect(tx - 3, ty + 1, 6, 2, PAL.bgMid);
+    // 2프레임 불꽃 교차 점멸 (좌/우 횃불은 반대로 위상 차를 두어 생동감 강화)
+    const phase = side === -1 ? f : 1 - f;
+    if (phase === 0) {
+      rect(tx - 5, ty - 8, 10, 8, PAL.flameMid);
+      rect(tx - 3, ty - 12, 6, 6, PAL.flameMid);
+      rect(tx - 3, ty - 7, 6, 6, PAL.goldMid);
+      rect(tx - 2, ty - 10, 4, 4, PAL.goldHi);
+      rect(tx - 1, ty - 5, 2, 3, PAL.goldHi);
+    } else {
+      rect(tx - 6, ty - 7, 12, 7, PAL.flameMid);
+      rect(tx - 2, ty - 13, 6, 7, PAL.goldMid);
+      rect(tx - 4, ty - 6, 8, 5, PAL.goldMid);
+      rect(tx - 1, ty - 11, 4, 5, PAL.goldHi);
+      rect(tx + 2, ty - 15, 2, 2, PAL.goldHi);
+    }
+    // 기둥 가장자리 반사 픽셀 틱 (알파 없이 팔레트 색 교체)
+    rect(tx - side * 7, ty - 4, 2, 6, phase === 0 ? PAL.flameMid : PAL.goldMid);
+  }
+}
+
 function drawBossCarpetConnector(prev, cur, ox, oy) {
   const px = Math.round(ox + prev.x);
   const py = Math.round(oy + prev.y);
@@ -1573,6 +1659,13 @@ function render() {
   const wSteps = getWarpSteps();
   const minI = Math.max(0, S.floor - 10);
   const maxI = Math.min(S.stairs.length - 1, S.floor + 22);
+  // 0패스: 보스 층 도달 발판 뒤쪽 던전 아치 입구 & 횃불 (계단·플레이어를 가리지 않는 배경 레이어)
+  for (let i = minI; i <= maxI; i++) {
+    const st = S.stairs[i];
+    if (st.type === 'boss_carpet' && st.index > 0 && st.index % BOSS_INTERVAL === 0) {
+      drawBossDungeonArch(st, ox, oy);
+    }
+  }
   // 1패스: 연속 보스 레드카펫 단차 연결부 먼저 렌더해 끊김 없이 이어지도록 처리
   for (let i = minI; i <= maxI; i++) {
     const st = S.stairs[i];
@@ -1580,11 +1673,17 @@ function render() {
       drawBossCarpetConnector(S.stairs[i - 1], st, ox, oy);
     }
   }
-  // 2패스: 각 계단 상판 + 알파벳 아이템 렌더
+  // 2패스: 각 계단 상판 + 알파벳 아이템 + 문턱 대기 미니 보스 렌더
   for (let i = minI; i <= maxI; i++) {
     const st = S.stairs[i];
-    if (st.type === 'boss_carpet') drawBossCarpetStair(st, ox, oy, i === S.floor + 1);
-    else drawStair(st, ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
+    if (st.type === 'boss_carpet') {
+      drawBossCarpetStair(st, ox, oy, i === S.floor + 1);
+      if (st.index > 0 && st.index % BOSS_INTERVAL === 0 && shouldShowWaitingMiniBoss(st.index)) {
+        drawWaitingMiniBoss(getBossTypeForFloor(st.index), Math.round(ox + st.x), Math.round(oy + st.y), S.tickCount);
+      }
+    } else {
+      drawStair(st, ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
+    }
     if (st.breakLetter) drawBreakLetterItem(st, ox, oy);
   }
   S.afterimages.forEach((img) => {
@@ -1916,6 +2015,7 @@ export {
   clearPendingDir,
   collectBreakLetter,
   dispatchDirInput,
+  drawBossDungeonArch,
   drawBreakHUD,
   drawFeverFrame,
   drawShieldShards,
