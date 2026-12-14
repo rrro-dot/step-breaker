@@ -60,8 +60,10 @@ const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 // =====================================================================
 // 6. GAME STATE
 // =====================================================================
+const DYING_CFG = { duration: 0.7, skipAfter: 0.35, hitStop: 0.07, flashFrames: 2 };
+
 S.state = 'START';
-// START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | GAMEOVER
+// START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
 S.selectedTrait = 'guardian';
 S.bestFloor = 0;
 try { S.bestFloor = parseInt(localStorage.getItem('step_breaker_v91_best') || '0', 10) || 0; } catch (e) {}
@@ -85,6 +87,10 @@ S.hasStartedClimbing = false;
 S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
 S.flagPassed = false;
 S.gameOverLockout = 0;
+S.dying = {
+  kind: 'fall', reason: '', elapsed: 0, dir: 1,
+  vx: 0, vy: 0, rot: 0, flashFrames: 0, landed: false, originY: 0,
+};
 
 S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
 S.shieldStacks = 0;
@@ -314,6 +320,10 @@ function startGame() {
   S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
   S.flagPassed = false;
   S.gameOverLockout = 0;
+  S.dying = {
+    kind: 'fall', reason: '', elapsed: 0, dir: 1,
+    vx: 0, vy: 0, rot: 0, flashFrames: 0, landed: false, originY: 0,
+  };
   S.crumbleTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
@@ -516,6 +526,7 @@ function triggerShieldSave(fromCrumble) {
 function handleStepInput(dx) {
   ensureAudio();
   if (S.state === 'START') { startGame(); return; }
+  if (S.state === 'DYING') { trySkipDying(); return; }
   if (S.state === 'GAMEOVER') { if (S.gameOverLockout <= 0) startGame(); return; }
   if (S.state === 'BOSS_FIGHT') { handleBossInput(dx); return; }
   if (S.state !== 'PLAYING') return;
@@ -578,7 +589,7 @@ function handleStepInput(dx) {
     }
     if (S.shieldStacks > 0) { triggerShieldSave(false); return; }
     S.player.dir = dx;
-    triggerGameOver('잘못된 방향을 눌렀습니다!');
+    triggerGameOver('잘못된 방향을 눌렀습니다!', 'fall', dx);
     return;
   }
 
@@ -764,20 +775,67 @@ function pickSkill(id) {
   updatePanel();
 }
 
-function triggerGameOver(reason) {
+function finalizeGameOver() {
+  if (S.state !== 'DYING' && S.state !== 'GAMEOVER') return;
   clearPendingDir();
-  S.state = 'GAMEOVER'; S.gameOverLockout = 0.25; SFX.gameOver();
+  S.state = 'GAMEOVER';
+  S.gameOverLockout = 0.2;
+  requestInterpSnap();
+  SFX.gameOver();
   if (S.floor > S.bestFloor) {
     S.bestFloor = S.floor;
     try { localStorage.setItem('step_breaker_v91_best', String(S.bestFloor)); } catch (e) {}
   }
-  document.getElementById('goReason').textContent = reason;
+  document.getElementById('goReason').textContent = S.dying.reason || '등반 종료';
   document.getElementById('goFloor').textContent = `${S.floor} F`;
   document.getElementById('goBest').textContent = `${S.bestFloor} F`;
   document.getElementById('goKickKO').textContent = `${S.kickKOs} KO`;
   document.getElementById('goBossKO').textContent = `${S.bossKOs} 처치`;
   document.getElementById('goGold').textContent = `${S.gold} G`;
   gameOverOverlay.classList.remove('hidden');
+  updatePanel();
+}
+
+function trySkipDying() {
+  if (S.state !== 'DYING' || S.dying.elapsed < DYING_CFG.skipAfter) return false;
+  finalizeGameOver();
+  return true;
+}
+
+function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
+  if (S.state === 'DYING' || S.state === 'GAMEOVER') return;
+  clearPendingDir();
+  heldDirs.left = false;
+  heldDirs.right = false;
+  S.state = 'DYING';
+  S.hitStopTimer = DYING_CFG.hitStop;
+  S.cam.shake = 10;
+  S.player.hitFlash = 14;
+  S.player.lungeX = 0;
+  const moveDir = dir === -1 ? -1 : 1;
+  S.dying = {
+    kind: kind === 'knockback' ? 'knockback' : 'fall',
+    reason,
+    elapsed: 0,
+    dir: moveDir,
+    vx: kind === 'knockback' ? moveDir * 2.2 : moveDir * 2.5,
+    vy: kind === 'knockback' ? -4.2 : -5.6,
+    rot: 0,
+    flashFrames: DYING_CFG.flashFrames,
+    landed: false,
+    originY: S.player.y,
+  };
+  flashBorder(PAL.trapMid, 0.35);
+  if (S.dying.kind === 'knockback') {
+    SFX.deathKnockback();
+    PixelFX.burst(S.player.x, S.player.y - 18, 14, [PAL.goldHi, PAL.trapMid, PAL.stairTop], -2.0);
+    PixelFX.text(S.player.x, S.player.y - 44, reason.includes('시간') ? 'TIME UP!' : 'KO...', PAL.trapMid, true);
+  } else {
+    SFX.deathFall();
+    PixelFX.burst(S.player.x, S.player.y - 16, 12, [PAL.white, PAL.cyanMid, PAL.stairTop], -2.2);
+    PixelFX.text(S.player.x, S.player.y - 42, 'OOPS!', PAL.trapMid, true);
+  }
+  requestInterpSnap(); // 사망 진입 시 렌더 보간 prev = curr 스냅
   updatePanel();
 }
 
@@ -790,7 +848,12 @@ function updateFixed(dt) {
   if (S.borderFlash.timer > 0) S.borderFlash.timer = Math.max(0, S.borderFlash.timer - dt);
   if (S.banner.timer > 0) S.banner.timer = Math.max(0, S.banner.timer - dt);
   if (S.shieldBreakTimer > 0) S.shieldBreakTimer = Math.max(0, S.shieldBreakTimer - dt);
-  if (S.hitStopTimer > 0) { S.hitStopTimer = Math.max(0, S.hitStopTimer - dt); return; }
+  if (S.state === 'DYING') S.dying.elapsed += dt;
+  if (S.hitStopTimer > 0) {
+    S.hitStopTimer = Math.max(0, S.hitStopTimer - dt);
+    if (S.state === 'DYING') requestInterpSnap();
+    return;
+  }
   if (S.lightningBolt.timer > 0) S.lightningBolt.timer--;
 
   for (let i = S.shieldShards.length - 1; i >= 0; i--) {
@@ -798,6 +861,47 @@ function updateFixed(dt) {
     sh.x += sh.vx; sh.y += sh.vy; sh.vy += 0.22;
     if (sh.life % 4 === 0) sh.rot = (sh.rot + 1) % 4;
     if (--sh.life <= 0) S.shieldShards.splice(i, 1);
+  }
+
+  if (S.state === 'DYING') {
+    const dy = S.dying;
+    if (dy.kind === 'fall') {
+      dy.vy += 0.42;
+      S.player.x += dy.vx;
+      S.player.y += dy.vy;
+      if (S.tickCount % 4 === 0) dy.rot = (dy.rot + 1) % 4;
+      if (S.tickCount % 5 === 0) {
+        PixelFX.burst(S.player.x, S.player.y - 12, 2, [PAL.white, PAL.stairTop, PAL.cyanMid], -0.4);
+      }
+    } else {
+      if (!dy.landed) {
+        dy.vy += 0.44;
+        S.player.x += dy.vx;
+        S.player.y += dy.vy;
+        dy.vx *= 0.90;
+        if (S.player.y >= dy.originY && dy.vy > 0) {
+          S.player.y = dy.originY;
+          dy.vx = 0;
+          dy.vy = 0;
+          dy.landed = true;
+          S.cam.shake = 5;
+          SFX.deathLand();
+          PixelFX.burst(S.player.x, S.player.y - 6, 10, [PAL.stairTop, PAL.white, PAL.trapMid], -1.6);
+        }
+      } else if (S.tickCount % 6 === 0) {
+        PixelFX.smoke(S.player.x + dy.dir * 13, S.player.y - 22);
+      }
+    }
+    if (S.player.hitFlash > 0) S.player.hitFlash--;
+    S.cam.punchX *= 0.6; S.cam.punchY *= 0.6;
+    if (S.cam.shake > 0) S.cam.shake = Math.max(0, S.cam.shake - 0.55);
+    for (let i = S.afterimages.length - 1; i >= 0; i--) {
+      if (--S.afterimages[i].life <= 0) S.afterimages.splice(i, 1);
+    }
+    PixelFX.update();
+    requestInterpSnap(); // DYING 연출 중 prev = curr 유지로 튐 방지
+    if (dy.elapsed >= DYING_CFG.duration) finalizeGameOver();
+    return;
   }
 
   if (S.state === 'BOSS_INTRO') {
@@ -866,15 +970,20 @@ function updateFixed(dt) {
     if (S.landingInputGrace > 0) S.landingInputGrace = Math.max(0, S.landingInputGrace - dt);
     if (S.landingTimerGrace > 0) S.landingTimerGrace = Math.max(0, S.landingTimerGrace - dt);
 
+    // 번개 게이지 100% READY 시 캐릭터 주변 간헐적 전기 스파크 파티클 (노랑/흰색/시안 PAL)
+    if (S.lightningGauge >= LIGHTNING_CFG.chargeMax && S.tickCount % 5 === 0) {
+      PixelFX.spark(S.player.x, S.player.y);
+    }
+
     if (S.hasStartedClimbing && S.feverTimer <= 0 && S.landingTimerGrace <= 0) {
       S.timeGauge -= getDrainPerSec() * dt;
-      if (S.timeGauge <= 0) { S.timeGauge = 0; triggerGameOver('시간 게이지가 소진되었습니다!'); return; }
+      if (S.timeGauge <= 0) { S.timeGauge = 0; triggerGameOver('시간 게이지가 소진되었습니다!', 'knockback', -S.player.dir); return; }
       const cur = S.stairs[S.floor];
       if (cur && cur.type === 'crumble') {
         S.crumbleTimer += dt; cur.crack = Math.min(1, S.crumbleTimer / CRUMBLE_LIMIT);
         if (S.crumbleTimer >= CRUMBLE_LIMIT) {
           if (S.shieldStacks > 0) { cur.type = 'gold'; cur.crack = 0; S.crumbleTimer = 0; triggerShieldSave(true); }
-          else { triggerGameOver('붕괴 계단이 무너졌습니다!'); return; }
+          else { triggerGameOver('붕괴 계단이 무너졌습니다!', 'fall', S.player.dir); return; }
         }
       }
     }
@@ -1163,6 +1272,12 @@ function render() {
     rect(24, 0, W - 48, H, PAL.white);
     S.lightningFlashFrames--;
   }
+
+  // 사망 피격 1~2프레임 붉은/흰색 플래시 (PAL 단색, 알파 금지)
+  if (S.state === 'DYING' && S.dying.flashFrames > 0) {
+    rect(0, 0, W, H, S.dying.flashFrames === 2 ? PAL.white : PAL.trapMid);
+    S.dying.flashFrames--;
+  }
 }
 
 // =====================================================================
@@ -1254,6 +1369,7 @@ if (btnLightning) {
   btnLightning.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (S.state === 'DYING') { trySkipDying(); return; }
     if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return;
     btnLightning.classList.add('pressed');
     ensureAudio();
@@ -1263,6 +1379,13 @@ if (btnLightning) {
   btnLightning.addEventListener('pointerup', upLightning);
   btnLightning.addEventListener('pointerleave', upLightning);
   btnLightning.addEventListener('pointercancel', upLightning);
+}
+
+// 사망 연출(DYING) 중 0.35초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
+if (viewportWrap) {
+  viewportWrap.addEventListener('pointerdown', (e) => {
+    if (S.state === 'DYING' && trySkipDying()) e.preventDefault();
+  });
 }
 
 window.addEventListener('keydown', (e) => {
@@ -1275,6 +1398,10 @@ window.addEventListener('keydown', (e) => {
     if (code === 'Digit2') { selectTrait('speed'); return; }
     if (code === 'Digit3') { selectTrait('midas'); return; }
     if (['Space', 'Enter', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyJ', 'KeyL'].includes(code)) startGame();
+    return;
+  }
+  if (S.state === 'DYING') {
+    if (['Space', 'Enter', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyJ', 'KeyL'].includes(code)) trySkipDying();
     return;
   }
   if (S.state === 'GAMEOVER') {
@@ -1414,11 +1541,13 @@ updatePanel();
 requestAnimationFrame(loop);
 
 export {
+  DYING_CFG,
   requestInterpSnap,
   clearPendingDir,
   dispatchDirInput,
   drawFeverFrame,
   drawShieldShards,
+  finalizeGameOver,
   flashBorder,
   gameOverOverlay,
   handleStepInput,
@@ -1430,7 +1559,9 @@ export {
   showBanner,
   startGame,
   startOverlay,
+  triggerGameOver,
   triggerManualLightningDash,
+  trySkipDying,
   updateFixed,
   updateLightningButtonUI,
   updatePanel,

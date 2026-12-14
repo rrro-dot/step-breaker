@@ -32,6 +32,27 @@ const PixelFX = {
       });
     }
   },
+  spark(x, y) {
+    const ox = (Math.random() - 0.5) * 34;
+    const oy = -6 - Math.random() * 30;
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 1.0 + Math.random() * 2.2;
+    const life = 8 + Math.floor(Math.random() * 6);
+    this.particles.push({
+      x: x + ox, y: y + oy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 0.4,
+      size: Math.random() < 0.5 ? 3 : 2, life, maxLife: life,
+      colors: [PAL.white, PAL.goldHi, PAL.cyanMid], grav: 0.04,
+    });
+  },
+  smoke(x, y) {
+    const life = 16 + Math.floor(Math.random() * 10);
+    this.particles.push({
+      x: x + (Math.random() - 0.5) * 14, y,
+      vx: (Math.random() - 0.5) * 0.7, vy: -0.9 - Math.random() * 0.6,
+      size: Math.random() < 0.5 ? 4 : 3, life, maxLife: life,
+      colors: [PAL.stairTop, PAL.white, PAL.stairMid], grav: -0.02,
+    });
+  },
   ring(x, y, maxR, colors) {
     this.rings.push({ x, y, r: 8, maxR, colors, life: 16, maxLife: 16 });
   },
@@ -60,7 +81,7 @@ const PixelFX = {
   update() {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.life--;
+      p.x += p.vx; p.y += p.vy; p.vy += (p.grav !== undefined ? p.grav : 0.18); p.life--;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
     for (let i = this.rings.length - 1; i >= 0; i--) {
@@ -167,7 +188,93 @@ function drawBackground() {
   }
 }
 
+function drawDyingRaymanHero(sx, sy) {
+  const dy = S.dying;
+  const cx = Math.round(sx), cy = Math.round(sy);
+  const flash = S.player.hitFlash > 0 && S.tickCount % 4 < 2;
+  const torsoCol = flash ? PAL.white : PAL.cyanMid;
+  const headCol = flash ? PAL.trapMid : PAL.flameHi;
+  const shoeCol = S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid;
+
+  if (dy.kind === 'knockback' && dy.landed) {
+    // 넉백 후 바닥에 쓰러진 포즈 (수평 픽셀 배치 + 머리 위 빙글 도는 픽셀 별)
+    const dir = dy.dir || -1;
+    // 쓰러진 몸통
+    rect(cx - 8, cy - 11, 15, 13, PAL.void);
+    rect(cx - 6, cy - 9, 11, 9, torsoCol);
+    rect(cx - 4, cy - 7, 5, 3, PAL.white);
+    // 쓰러진 머리 (dir 방향)
+    const hx = cx + dir * 13;
+    rect(hx - 8, cy - 12, 16, 14, PAL.void);
+    rect(hx - 6, cy - 10, 12, 10, headCol);
+    rect(hx - 6, cy - 10, 12, 3, PAL.trapMid);
+    // X 눈
+    rect(hx - 3, cy - 5, 2, 2, PAL.void);
+    rect(hx + 1, cy - 5, 2, 2, PAL.void);
+    // 늘어진 운동화 2개 (반대 방향)
+    const sx1 = cx - dir * 13;
+    rect(sx1 - 5, cy - 10, 10, 9, PAL.void);
+    rect(sx1 - 4, cy - 9, 8, 5, shoeCol);
+    rect(sx1 - 4, cy - 4, 8, 2, PAL.white);
+    // 늘어진 흰 장갑 2개
+    rect(cx - 4, cy - 19, 9, 9, PAL.void);
+    rect(cx - 3, cy - 18, 7, 7, PAL.white);
+    rect(cx + dir * 5, cy - 5, 9, 8, PAL.void);
+    rect(cx + dir * 6, cy - 4, 7, 6, PAL.white);
+    // 머리 위 빙글 도는 픽셀 별 3개 (#fff3a1, #ff3b6b)
+    const orbitCx = hx;
+    const orbitCy = cy - 22;
+    for (let i = 0; i < 3; i++) {
+      const ang = S.tickCount * 0.24 + (i * Math.PI * 2) / 3;
+      const ox = Math.round(orbitCx + Math.cos(ang) * 12);
+      const oy = Math.round(orbitCy + Math.sin(ang) * 4);
+      const col = i % 2 === 0 ? PAL.goldHi : PAL.trapMid;
+      rect(ox - 1, oy - 3, 2, 6, col);
+      rect(ox - 3, oy - 1, 6, 2, col);
+      rect(ox - 1, oy - 1, 2, 2, PAL.white);
+    }
+    return;
+  }
+
+  // 추락(90도 단위 4방향 픽셀 회전) 또는 넉백 공중 포즈
+  const rot = dy.kind === 'fall' ? (dy.rot & 3) : (dy.dir < 0 ? 3 : 1);
+  const py = cy - 18;
+  // 중심 기준 상대 좌표를 90도 단위 정수 회전: 0=(x,y), 1=(-y,x), 2=(-x,-y), 3=(y,-x)
+  const rotPt = (lx, ly) => {
+    if (rot === 0) return [cx + lx, py + ly];
+    if (rot === 1) return [cx - ly, py + lx];
+    if (rot === 2) return [cx - lx, py - ly];
+    return [cx + ly, py - lx];
+  };
+  const drawBox = (lx, ly, w, h, borderCol, fillCol) => {
+    const [px, py2] = rotPt(lx, ly);
+    const rw = (rot & 1) ? h : w;
+    const rh = (rot & 1) ? w : h;
+    rect(px - Math.floor(rw / 2) - 2, py2 - Math.floor(rh / 2) - 2, rw + 4, rh + 4, borderCol);
+    rect(px - Math.floor(rw / 2), py2 - Math.floor(rh / 2), rw, rh, fillCol);
+  };
+
+  // 허우적거리는 신발 2개
+  drawBox(-9, 12, 10, 6, PAL.void, PAL.trapMid);
+  drawBox(10, 10, 10, 6, PAL.void, shoeCol);
+  // 몸통
+  drawBox(0, 0, 14, 11, PAL.void, torsoCol);
+  // 머리
+  drawBox(0, -14, 14, 10, PAL.void, headCol);
+  const [ex, ey] = rotPt(0, -14);
+  rect(ex - 4, ey - 1, 2, 2, PAL.void);
+  rect(ex + 2, ey - 1, 2, 2, PAL.void);
+  rect(ex - 1, ey + 2, 3, 2, PAL.void);
+  // 허우적거리는 흰 장갑 2개
+  drawBox(-15, -5, 8, 8, PAL.void, PAL.white);
+  drawBox(15, -7, 9, 9, PAL.void, PAL.white);
+}
+
 function drawRaymanHero(sx, sy) {
+  if (S.state === 'DYING') {
+    drawDyingRaymanHero(sx, sy);
+    return;
+  }
   const d = S.player.dir;
   const cx = Math.round(sx + S.player.lungeX), cy = Math.round(sy);
   const bob = Math.round(Math.sin(S.tickCount * 0.16) * 1.5);
@@ -216,6 +323,21 @@ function drawRaymanHero(sx, sy) {
   const ffy = cy - 17 + yOff;
   rect(ffx - 6, ffy - 6, 12, 12, PAL.void);
   rect(ffx - 5, ffy - 5, 10, 10, PAL.white);
+
+  // 번개 게이지 100% READY 시 캐릭터 주변 픽셀 전기 스파크 표시 (시선을 아래로 내리지 않아도 인지 가능)
+  if (S.state === 'PLAYING' && S.lightningGauge >= 100) {
+    const phase = (S.tickCount >> 2) & 3;
+    const spPts = [
+      [-19, -34, PAL.goldHi], [17, -28, PAL.cyanMid],
+      [19, -10, PAL.white], [-18, -14, PAL.cyanMid],
+    ];
+    const [ax, ay, ac] = spPts[phase];
+    const [bx, by, bc] = spPts[(phase + 2) & 3];
+    rect(cx + ax, cy + ay + yOff, 4, 2, ac);
+    rect(cx + ax + 2, cy + ay + 2 + yOff, 2, 4, PAL.white);
+    rect(cx + bx, cy + by + yOff, 2, 4, bc);
+    rect(cx + bx - 2, cy + by + 2 + yOff, 4, 2, PAL.goldHi);
+  }
 }
 
 function drawEnemy(e, sx, sy) {

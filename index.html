@@ -129,21 +129,55 @@
       background: #2a2052; border-top: 3px solid #38e4ec; pointer-events: none; z-index: 0;
     }
     .lightning-fill.empty { border-top-width: 0; }
-    .btn-lightning-icon { position: relative; z-index: 1; font-size: 20px; line-height: 1; color: #8a82b8; }
-    .btn-lightning-label { position: relative; z-index: 1; font-size: 10px; font-weight: 900; line-height: 1; color: #d8d3f5; }
+    .btn-lightning-icon { position: relative; z-index: 2; font-size: 20px; line-height: 1; color: #8a82b8; }
+    .btn-lightning-label { position: relative; z-index: 2; font-size: 10px; font-weight: 900; line-height: 1; color: #d8d3f5; }
+    .btn-lightning::after {
+      content: ''; display: none; position: absolute; top: -18px; left: -32px;
+      width: 14px; height: 112px; background: #ffffff; pointer-events: none; z-index: 1;
+      transform: translateX(-36px) skewX(-22deg);
+    }
     .btn-lightning.ready {
       background: #ffd952; border: 4px solid #fff3a1; box-shadow: 0 5px 0 #6e3d19;
       color: #0f0c1d; cursor: pointer;
-      animation: lightningReadyBlink 0.36s steps(2, end) infinite;
+      animation: lightningReadyBlink 0.28s steps(1, end) infinite;
+    }
+    .btn-lightning.ready::after {
+      display: block;
+      animation: lightningSheen 0.85s steps(10, end) infinite;
     }
     .btn-lightning.ready:active,
     .btn-lightning.ready.pressed { transform: translateY(4px); box-shadow: 0 1px 0 #6e3d19; }
     .btn-lightning.ready .lightning-fill { display: none; }
-    .btn-lightning.ready .btn-lightning-icon { color: #0f0c1d; }
-    .btn-lightning.ready .btn-lightning-label { color: #0f0c1d; }
+    .btn-lightning.ready .btn-lightning-icon {
+      color: #0f0c1d;
+      animation: lightningIconBlink 0.28s steps(1, end) infinite;
+    }
+    .btn-lightning.ready .btn-lightning-label {
+      color: #0f0c1d;
+      animation: lightningLabelBlink 0.28s steps(1, end) infinite;
+    }
     @keyframes lightningReadyBlink {
       0% { background: #ffd952; border-color: #fff3a1; }
-      50% { background: #fff3a1; border-color: #ffffff; }
+      25% { background: #fff3a1; border-color: #ffffff; }
+      50% { background: #ffffff; border-color: #38e4ec; }
+      75% { background: #38e4ec; border-color: #ffd952; }
+    }
+    @keyframes lightningIconBlink {
+      0% { color: #0f0c1d; }
+      25% { color: #ff7a29; }
+      50% { color: #38e4ec; }
+      75% { color: #fff3a1; }
+    }
+    @keyframes lightningLabelBlink {
+      0% { color: #0f0c1d; }
+      25% { color: #6e3d19; }
+      50% { color: #2a2052; }
+      75% { color: #0f0c1d; }
+    }
+    @keyframes lightningSheen {
+      0% { transform: translateX(-36px) skewX(-22deg); }
+      55% { transform: translateX(144px) skewX(-22deg); }
+      100% { transform: translateX(144px) skewX(-22deg); }
     }
 
     /* Shop & GameOver */
