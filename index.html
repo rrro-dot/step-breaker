@@ -36,6 +36,12 @@
     }
     .util-btn:hover { border-color: #ffd952; color: #fff; }
     .util-btn.active { background: #2b2457; border-color: #ffd952; color: #ffd952; }
+    .util-btn-vib {
+      font-family: 'Galmuri11', monospace; font-size: 11px; padding: 6px 8px;
+      background: #1a1433; border: 2px solid #433575; color: #8a82b8; border-radius: 4px;
+    }
+    .util-btn-vib:hover { border-color: #ffd952; color: #ffffff; }
+    .util-btn-vib.active { background: #2a2052; border-color: #ffd952; color: #fff3a1; }
 
     .workspace {
       width: 100%; display: flex; flex-direction: row; align-items: flex-start;
@@ -262,6 +268,7 @@
       <div class="top-actions">
         <button id="btnGrayscale" type="button" class="util-btn">👁️ 흑백 명도 검수: OFF</button>
         <button id="btnMute" type="button" class="util-btn">🔊 사운드: ON</button>
+        <button id="btnVib" type="button" class="util-btn util-btn-vib active" aria-pressed="true">📳 VIB: ON</button>
         <button id="btnTogglePanel" type="button" class="util-btn">⚖️ 밸런스 패널</button>
       </div>
     </header>

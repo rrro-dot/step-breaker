@@ -162,16 +162,37 @@ const BOMB_LORD_CFG = {
   throwIntervalAfterDouble: 0.84,
 };
 
+// B-R-E-A-K 알파벳 수집 루프 상수 (일반 등반 구간 전용, 보스 경고·보스전 제외)
+const BREAK_CFG = {
+  letters: ['B', 'R', 'E', 'A', 'K'],
+  firstFloor: 10,
+  minInterval: 12,
+  maxInterval: 16,
+  letterGold: 20,
+  completeGold: 150,
+  completeFeverBonus: 55,
+};
+
+// 모바일 미세 햅틱 진동 설정 (ms)
+const HAPTIC_CFG = {
+  storageKey: 'step_breaker_v91_vib',
+  light: 12,
+  heavy: 25,
+  impact: [35, 30, 50],
+};
+
 export {
   BOMB_LORD_CFG,
   BOSS_APPROACH_STEPS,
   BOSS_CUTIN_DUR,
   BOSS_CYCLE,
   BOSS_INTERVAL,
+  BREAK_CFG,
   CRUMBLE_LIMIT,
   FIXED_DT,
   FORK_INTERVAL,
   FORK_OFFSET,
+  HAPTIC_CFG,
   IRON_GIANT_CFG,
   LIGHTNING_CFG,
   NORMAL_STAIR_HIT,
