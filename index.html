@@ -26,22 +26,22 @@
       border-bottom: 2px solid #261e47;
     }
     .brand { display: flex; align-items: center; gap: 8px; }
-    .brand-dot { width: 12px; height: 12px; background: #ff7a29; border: 2px solid #fff; display: inline-block; }
+    .brand-dot { width: 12px; height: 12px; background: #F0643C; border: 2px solid #fff; display: inline-block; }
     .brand h1 { margin: 0; font-family: 'Galmuri11', sans-serif; font-size: 17px; font-weight: 900; letter-spacing: -0.3px; }
-    .brand-sub { font-size: 11px; color: #d4ff33; margin-left: 6px; font-weight: 800; }
+    .brand-sub { font-size: 11px; color: #8FE3BE; margin-left: 6px; font-weight: 800; }
     .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .util-btn {
-      background: #1a1630; color: #d8d3f5; border: 2px solid #3c366b;
+      background: #1a1630; color: #DDD7C5; border: 2px solid #3c366b;
       border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .util-btn:hover { border-color: #ffd952; color: #fff; }
-    .util-btn.active { background: #2b2457; border-color: #ffd952; color: #ffd952; }
+    .util-btn:hover { border-color: #F2B632; color: #fff; }
+    .util-btn.active { background: #2b2457; border-color: #F2B632; color: #F2B632; }
     .util-btn-vib {
       font-family: 'Galmuri11', monospace; font-size: 11px; padding: 6px 8px;
-      background: #1a1433; border: 2px solid #433575; color: #8a82b8; border-radius: 4px;
+      background: #181E38; border: 2px solid #3A4158; color: #6A7388; border-radius: 4px;
     }
-    .util-btn-vib:hover { border-color: #ffd952; color: #ffffff; }
-    .util-btn-vib.active { background: #2a2052; border-color: #ffd952; color: #fff3a1; }
+    .util-btn-vib:hover { border-color: #F2B632; color: #FFFBF0; }
+    .util-btn-vib.active { background: #1C346E; border-color: #F2B632; color: #FFF282; }
 
     .workspace {
       width: 100%; display: flex; flex-direction: row; align-items: flex-start;
@@ -59,7 +59,7 @@
     }
     .viewport-wrap {
       position: relative; width: 100%; aspect-ratio: 9 / 16; /* 크기는 .cabinet 폭이 결정, 캔버스 배율은 fitCanvasToDevicePixels() */
-      background: #0f0c1d; border: 4px solid #3c366b; border-radius: 10px; overflow: hidden;
+      background: #0B0B14; border: 4px solid #3c366b; border-radius: 10px; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
     }
     #gameCanvas {
@@ -70,34 +70,34 @@
     .grayscale-on #gameCanvas { filter: grayscale(100%) contrast(1.08); }
 
     .overlay {
-      position: absolute; inset: 0; z-index: 30; background: #0f0c1d; /* PAL.void 단색 (반투명 금지) */
-      box-shadow: inset 0 0 0 4px #433575, inset 0 0 0 6px #0f0c1d, inset 0 0 0 8px #2a2052; /* 픽셀 테두리: bgLight → void → bgMid */
+      position: absolute; inset: 0; z-index: 30; background: #0B0B14; /* PAL.void 단색 (반투명 금지) */
+      box-shadow: inset 0 0 0 4px #3A4158, inset 0 0 0 6px #0B0B14, inset 0 0 0 8px #1C346E; /* 픽셀 테두리: bgLight → void → bgMid */
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       padding: 16px; text-align: center; overflow-y: auto;
     }
     .overlay.hidden { display: none !important; pointer-events: none !important; }
-    .tag-line { font-size: 10px; color: #38e4ec; letter-spacing: 1.5px; font-weight: 800; margin-bottom: 2px; }
-    .title-big { margin: 0 0 6px; font-family: 'Galmuri11', sans-serif; font-size: 23px; font-weight: 900; color: #ffd952; }
+    .tag-line { font-size: 10px; color: #9AD4F5; letter-spacing: 1.5px; font-weight: 800; margin-bottom: 2px; }
+    .title-big { margin: 0 0 6px; font-family: 'Galmuri11', sans-serif; font-size: 23px; font-weight: 900; color: #F2B632; }
     .kick-tip-pill {
-      width: 100%; background: #2b1a14; border: 2px solid #ff7a29; border-radius: 8px;
-      padding: 7px 8px; margin-bottom: 10px; font-size: 11px; font-weight: 800; color: #fff3a1; line-height: 1.38;
+      width: 100%; background: #2b1a14; border: 2px solid #F0643C; border-radius: 8px;
+      padding: 7px 8px; margin-bottom: 10px; font-size: 11px; font-weight: 800; color: #FFF282; line-height: 1.38;
     }
 
     .trait-section { width: 100%; margin-bottom: 12px; text-align: left; }
-    .trait-label { font-size: 11px; font-weight: 800; color: #ffd952; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .trait-label { font-size: 11px; font-weight: 800; color: #F2B632; margin-bottom: 6px; display: flex; justify-content: space-between; }
     .trait-list { display: flex; flex-direction: column; gap: 6px; }
     .trait-card {
       width: 100%; background: #1a1630; border: 2px solid #3c366b; border-radius: 8px;
       padding: 8px 10px; display: flex; align-items: center; gap: 9px; color: #f4f1ff;
       text-align: left; cursor: pointer;
     }
-    .trait-card:hover { border-color: #8a82b8; }
-    .trait-card.selected { background: #261e47; border-color: #ffd952; }
+    .trait-card:hover { border-color: #6A7388; }
+    .trait-card.selected { background: #261e47; border-color: #F2B632; }
     .trait-icon {
-      width: 30px; height: 30px; border-radius: 6px; background: #0f0c1d; border: 2px solid #3c366b;
+      width: 30px; height: 30px; border-radius: 6px; background: #0B0B14; border: 2px solid #3c366b;
       display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
     }
-    .trait-card.selected .trait-icon { border-color: #ffd952; }
+    .trait-card.selected .trait-icon { border-color: #F2B632; }
     .trait-name { font-size: 12px; font-weight: 900; color: #fff; }
     .trait-desc { font-size: 10px; color: #c7c1e8; margin-top: 2px; line-height: 1.3; }
 
@@ -107,8 +107,8 @@
     }
     .arcade-btn:active, .arcade-btn.pressed { transform: translateY(4px); }
     .btn-start {
-      width: 100%; padding: 12px 16px; font-size: 17px; background: #ffd952; color: #0f0c1d;
-      border-color: #fff3a1; box-shadow: 0 5px 0 #8a5b0c;
+      width: 100%; padding: 12px 16px; font-size: 17px; background: #F2B632; color: #0B0B14;
+      border-color: #FFF282; box-shadow: 0 5px 0 #8a5b0c;
     }
     .btn-start:active { box-shadow: 0 1px 0 #8a5b0c; }
     .hint-small { margin-top: 8px; font-size: 10px; color: #9b94c7; }
@@ -119,38 +119,38 @@
     }
     .btn-dir {
       min-width: 0; padding: 14px 8px; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 4px; color: #ffffff;
+      align-items: center; justify-content: center; gap: 4px; color: #FFFBF0;
     }
-    .btn-left { background: #2a2052; border-color: #8a82b8; box-shadow: 0 5px 0 #0f0c1d; }
-    .btn-left:active, .btn-left.pressed { box-shadow: 0 1px 0 #0f0c1d; }
-    .btn-right { background: #1a1433; border-color: #38e4ec; box-shadow: 0 5px 0 #0f0c1d; }
-    .btn-right:active, .btn-right.pressed { box-shadow: 0 1px 0 #0f0c1d; }
+    .btn-left { background: #1C346E; border-color: #6A7388; box-shadow: 0 5px 0 #0B0B14; }
+    .btn-left:active, .btn-left.pressed { box-shadow: 0 1px 0 #0B0B14; }
+    .btn-right { background: #181E38; border-color: #9AD4F5; box-shadow: 0 5px 0 #0B0B14; }
+    .btn-right:active, .btn-right.pressed { box-shadow: 0 1px 0 #0B0B14; }
     .btn-dir-main { font-size: 16px; font-weight: 900; line-height: 1; white-space: nowrap; }
-    .btn-dir-sub { font-size: 10px; color: #d8d3f5; white-space: nowrap; }
+    .btn-dir-sub { font-size: 10px; color: #DDD7C5; white-space: nowrap; }
 
     .btn-lightning {
       position: relative; overflow: hidden; min-width: 0; padding: 8px 4px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      background: #1a1433; border: 3px solid #433575; border-radius: 8px;
-      box-shadow: 0 5px 0 #0f0c1d; color: #8a82b8; cursor: default;
+      background: #181E38; border: 3px solid #3A4158; border-radius: 8px;
+      box-shadow: 0 5px 0 #0B0B14; color: #6A7388; cursor: default;
     }
     .btn-lightning:not(.ready):active,
-    .btn-lightning:not(.ready).pressed { transform: none; box-shadow: 0 5px 0 #0f0c1d; }
+    .btn-lightning:not(.ready).pressed { transform: none; box-shadow: 0 5px 0 #0B0B14; }
     .lightning-fill {
       position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
-      background: #2a2052; border-top: 3px solid #38e4ec; pointer-events: none; z-index: 0;
+      background: #1C346E; border-top: 3px solid #9AD4F5; pointer-events: none; z-index: 0;
     }
     .lightning-fill.empty { border-top-width: 0; }
-    .btn-lightning-icon { position: relative; z-index: 2; font-size: 20px; line-height: 1; color: #8a82b8; }
-    .btn-lightning-label { position: relative; z-index: 2; font-size: 10px; font-weight: 900; line-height: 1; color: #d8d3f5; }
+    .btn-lightning-icon { position: relative; z-index: 2; font-size: 20px; line-height: 1; color: #6A7388; }
+    .btn-lightning-label { position: relative; z-index: 2; font-size: 10px; font-weight: 900; line-height: 1; color: #DDD7C5; }
     .btn-lightning::after {
       content: ''; display: none; position: absolute; top: -18px; left: -32px;
-      width: 14px; height: 112px; background: #ffffff; pointer-events: none; z-index: 1;
+      width: 14px; height: 112px; background: #FFFBF0; pointer-events: none; z-index: 1;
       transform: translateX(-36px) skewX(-22deg);
     }
     .btn-lightning.ready {
-      background: #ffd952; border: 4px solid #fff3a1; box-shadow: 0 5px 0 #6e3d19;
-      color: #0f0c1d; cursor: pointer;
+      background: #F2B632; border: 4px solid #FFF282; box-shadow: 0 5px 0 #3E2216;
+      color: #0B0B14; cursor: pointer;
       animation: lightningReadyBlink 0.28s steps(1, end) infinite;
     }
     .btn-lightning.ready::after {
@@ -158,33 +158,33 @@
       animation: lightningSheen 0.85s steps(10, end) infinite;
     }
     .btn-lightning.ready:active,
-    .btn-lightning.ready.pressed { transform: translateY(4px); box-shadow: 0 1px 0 #6e3d19; }
+    .btn-lightning.ready.pressed { transform: translateY(4px); box-shadow: 0 1px 0 #3E2216; }
     .btn-lightning.ready .lightning-fill { display: none; }
     .btn-lightning.ready .btn-lightning-icon {
-      color: #0f0c1d;
+      color: #0B0B14;
       animation: lightningIconBlink 0.28s steps(1, end) infinite;
     }
     .btn-lightning.ready .btn-lightning-label {
-      color: #0f0c1d;
+      color: #0B0B14;
       animation: lightningLabelBlink 0.28s steps(1, end) infinite;
     }
     @keyframes lightningReadyBlink {
-      0% { background: #ffd952; border-color: #fff3a1; }
-      25% { background: #fff3a1; border-color: #ffffff; }
-      50% { background: #ffffff; border-color: #38e4ec; }
-      75% { background: #38e4ec; border-color: #ffd952; }
+      0% { background: #F2B632; border-color: #FFF282; }
+      25% { background: #FFF282; border-color: #FFFBF0; }
+      50% { background: #FFFBF0; border-color: #9AD4F5; }
+      75% { background: #9AD4F5; border-color: #F2B632; }
     }
     @keyframes lightningIconBlink {
-      0% { color: #0f0c1d; }
-      25% { color: #ff7a29; }
-      50% { color: #38e4ec; }
-      75% { color: #fff3a1; }
+      0% { color: #0B0B14; }
+      25% { color: #F0643C; }
+      50% { color: #9AD4F5; }
+      75% { color: #FFF282; }
     }
     @keyframes lightningLabelBlink {
-      0% { color: #0f0c1d; }
-      25% { color: #6e3d19; }
-      50% { color: #2a2052; }
-      75% { color: #0f0c1d; }
+      0% { color: #0B0B14; }
+      25% { color: #3E2216; }
+      50% { color: #1C346E; }
+      75% { color: #0B0B14; }
     }
     @keyframes lightningSheen {
       0% { transform: translateX(-36px) skewX(-22deg); }
@@ -199,24 +199,24 @@
       border-bottom: 2px solid #3c366b; padding-bottom: 8px; margin-bottom: 10px;
     }
     .shop-refill-box {
-      width: 100%; background: #14262e; border: 2px solid #38e4ec; border-radius: 8px;
+      width: 100%; background: #14262e; border: 2px solid #9AD4F5; border-radius: 8px;
       padding: 8px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px;
     }
     .shop-refill-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; color: #b5fbff; }
     .shop-refill-btn {
       width: 100%; padding: 8px 10px; border: 2px solid #b5fbff; border-radius: 6px;
-      background: #38e4ec; color: #0f0c1d; font-size: 12px; font-weight: 900; cursor: pointer;
+      background: #9AD4F5; color: #0B0B14; font-size: 12px; font-weight: 900; cursor: pointer;
     }
     .shop-refill-btn:disabled { background: #222938; border-color: #4a5a6e; color: #8fa3b8; cursor: not-allowed; }
-    .shop-refill-btn.done { background: #1a3d2e; border-color: #3ee89e; color: #3ee89e; cursor: default; }
+    .shop-refill-btn.done { background: #1a3d2e; border-color: #8FE3BE; color: #8FE3BE; cursor: default; }
     .shop-cards { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
     .shop-card {
       width: 100%; background: #1a1630; border: 2px solid #48407a; border-radius: 8px;
       padding: 10px; display: flex; align-items: flex-start; gap: 10px; color: #fff; text-align: left; cursor: pointer;
     }
-    .shop-card:hover { border-color: #ffd952; background: #221d3d; }
+    .shop-card:hover { border-color: #F2B632; background: #221d3d; }
     .shop-icon {
-      width: 34px; height: 34px; border-radius: 6px; background: #0f0c1d; border: 2px solid #3c366b;
+      width: 34px; height: 34px; border-radius: 6px; background: #0B0B14; border: 2px solid #3c366b;
       display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0;
     }
     .shop-card-title { font-size: 13px; font-weight: 900; display: flex; justify-content: space-between; gap: 6px; }
@@ -237,29 +237,29 @@
     @media (min-width: 821px) { .panel { width: 350px; } }
     .panel.collapsed { display: none; }
     .panel-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2e294e; padding-bottom: 8px; }
-    .panel-title { margin: 0; font-size: 14px; font-weight: 900; color: #38e4ec; }
+    .panel-title { margin: 0; font-size: 14px; font-weight: 900; color: #9AD4F5; }
     .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-    .stat-card { background: #0f0c1d; border: 1px solid #2e294e; border-radius: 6px; padding: 7px 8px; }
+    .stat-card { background: #0B0B14; border: 1px solid #2e294e; border-radius: 6px; padding: 7px 8px; }
     .stat-label { font-size: 10px; color: #9b94c7; }
     .stat-val { font-size: 14px; font-weight: 900; margin-top: 2px; }
     .slider-group { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #2e294e; padding-top: 8px; }
     .slider-row { display: flex; flex-direction: column; gap: 2px; }
     .slider-top { display: flex; justify-content: space-between; font-size: 11px; }
-    input[type="range"] { width: 100%; accent-color: #38e4ec; cursor: pointer; }
+    input[type="range"] { width: 100%; accent-color: #9AD4F5; cursor: pointer; }
 
     .boss-test-box {
-      background: #24132b; border: 2px solid #ff3b6b; border-radius: 8px; padding: 8px 9px;
+      background: #24132b; border: 2px solid #C42E24; border-radius: 8px; padding: 8px 9px;
       display: flex; flex-direction: column; gap: 6px;
     }
     .boss-test-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .boss-test-full { grid-column: 1 / -1; }
     .boss-test-btn {
-      background: #3a1945; color: #fff3a1; border: 2px solid #ff8aa8; border-radius: 6px;
+      background: #3a1945; color: #FFF282; border: 2px solid #ff8aa8; border-radius: 6px;
       padding: 8px 6px; font-size: 11px; font-weight: 900; cursor: pointer; line-height: 1.3;
     }
-    .boss-test-btn:hover { background: #ff3b6b; color: #fff; border-color: #fff; }
+    .boss-test-btn:hover { background: #C42E24; color: #fff; border-color: #fff; }
     .pixelfx-badge {
-      background: #17272e; border: 1px solid #38e4ec; border-radius: 6px; padding: 7px 9px;
+      background: #17272e; border: 1px solid #9AD4F5; border-radius: 6px; padding: 7px 9px;
       font-size: 10px; color: #b5fbff; line-height: 1.45;
     }
   </style>
@@ -297,7 +297,7 @@
             <div class="trait-section">
               <div class="trait-label">
                 <span>0층 시작 특성 (클릭 또는 1·2·3)</span>
-                <span class="mono" style="color:#38e4ec;">기본: 수호자</span>
+                <span class="mono" style="color:#9AD4F5;">기본: 수호자</span>
               </div>
               <div class="trait-list">
                 <button type="button" class="trait-card selected" data-trait="guardian">
@@ -332,18 +332,18 @@
           <div id="shopOverlay" class="overlay shop-overlay hidden">
             <div class="shop-header">
               <div>
-                <div class="mono" style="font-size:10px;color:#38e4ec;">SAFE ZONE // TIME PAUSED</div>
-                <div id="shopTitle" style="font-size:17px;font-weight:900;color:#ffd952;">50층 안전 지대</div>
+                <div class="mono" style="font-size:10px;color:#9AD4F5;">SAFE ZONE // TIME PAUSED</div>
+                <div id="shopTitle" style="font-size:17px;font-weight:900;color:#F2B632;">50층 안전 지대</div>
               </div>
               <div style="text-align:right;">
                 <div style="font-size:10px;color:#9b94c7;">보유 골드</div>
-                <div id="shopGold" class="mono" style="font-size:14px;font-weight:900;color:#ffd952;">0 G</div>
+                <div id="shopGold" class="mono" style="font-size:14px;font-weight:900;color:#F2B632;">0 G</div>
               </div>
             </div>
             <div class="shop-refill-box">
               <div class="shop-refill-top">
                 <span>⏳ 긴급 시간 충전 (상점 유지)</span>
-                <span id="shopTimeInfo" class="mono" style="color:#ffd952;">시간 100%</span>
+                <span id="shopTimeInfo" class="mono" style="color:#F2B632;">시간 100%</span>
               </div>
               <button id="btnShopRefill" type="button" class="shop-refill-btn">🪙 50G → ⏳ 시간 +40% 충전</button>
             </div>
@@ -356,11 +356,11 @@
             <div id="goReason" style="font-size:12px;font-weight:800;color:#ff5480;margin-bottom:4px;">시간 초과!</div>
             <h2 class="pixel-font" style="margin:0 0 10px;font-size:24px;font-weight:900;">등반 종료</h2>
             <div class="info-box">
-              <div class="info-row"><span>도달 층수</span><span id="goFloor" class="mono" style="color:#ffd952;font-weight:900;">0 F</span></div>
+              <div class="info-row"><span>도달 층수</span><span id="goFloor" class="mono" style="color:#F2B632;font-weight:900;">0 F</span></div>
               <div class="info-row"><span>최고 기록</span><span id="goBest" class="mono" style="font-weight:800;">0 F</span></div>
-              <div class="info-row"><span>🥊 적 격파 수 (KO)</span><span id="goKickKO" class="mono" style="color:#ff7a29;font-weight:900;">0</span></div>
+              <div class="info-row"><span>🥊 적 격파 수 (KO)</span><span id="goKickKO" class="mono" style="color:#F0643C;font-weight:900;">0</span></div>
               <div class="info-row"><span>👹 보스 처치 수</span><span id="goBossKO" class="mono" style="color:#ff8aa8;font-weight:900;">0</span></div>
-              <div class="info-row"><span>획득 골드</span><span id="goGold" class="mono" style="color:#ffd952;font-weight:800;">0 G</span></div>
+              <div class="info-row"><span>획득 골드</span><span id="goGold" class="mono" style="color:#F2B632;font-weight:800;">0 G</span></div>
             </div>
             <button id="btnRestart" type="button" class="arcade-btn btn-start">↻ 즉시 재시작 (Space / Enter / R)</button>
           </div>
@@ -387,7 +387,7 @@
         <div class="panel-head">
           <div>
             <h2 class="panel-title">⚖️ 이언 슈라이더 밸런스 패널</h2>
-            <div style="font-size:10px;color:#9b94c7;">실시간 수식 검증 · 20색 단일 팔레트</div>
+            <div style="font-size:10px;color:#9b94c7;">실시간 수식 검증 · 32색 단일 팔레트</div>
           </div>
           <button id="btnResetBalance" type="button" class="util-btn" style="padding:4px 8px;font-size:10px;">기본값</button>
         </div>
@@ -399,15 +399,15 @@
           </div>
           <div class="stat-card">
             <div class="stat-label">1칸 회복 R(c)</div>
-            <div id="readRecover" class="stat-val mono" style="color:#38e4ec;">+4.20</div>
+            <div id="readRecover" class="stat-val mono" style="color:#9AD4F5;">+4.20</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">🥊 격파 수 (KO)</div>
-            <div id="readKickKO" class="stat-val mono" style="color:#ff7a29;">0 KO</div>
+            <div id="readKickKO" class="stat-val mono" style="color:#F0643C;">0 KO</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">👹 처치 보스 / 최고</div>
-            <div id="readBossBest" class="stat-val mono" style="color:#ffd952;">0 / 0F</div>
+            <div id="readBossBest" class="stat-val mono" style="color:#F2B632;">0 / 0F</div>
           </div>
         </div>
 
@@ -422,19 +422,19 @@
 
         <div class="slider-group">
           <div class="slider-row">
-            <div class="slider-top"><label for="slD0">초기 감소 D₀</label><span id="valD0" class="mono" style="color:#38e4ec;font-weight:800;">11.0</span></div>
+            <div class="slider-top"><label for="slD0">초기 감소 D₀</label><span id="valD0" class="mono" style="color:#9AD4F5;font-weight:800;">11.0</span></div>
             <input id="slD0" type="range" min="5" max="20" step="0.5" value="11" />
           </div>
           <div class="slider-row">
-            <div class="slider-top"><label for="slBase">지수 밑수 base</label><span id="valBase" class="mono" style="color:#38e4ec;font-weight:800;">1.0045</span></div>
+            <div class="slider-top"><label for="slBase">지수 밑수 base</label><span id="valBase" class="mono" style="color:#9AD4F5;font-weight:800;">1.0045</span></div>
             <input id="slBase" type="range" min="1.001" max="1.010" step="0.0005" value="1.0045" />
           </div>
           <div class="slider-row">
-            <div class="slider-top"><label for="slR0">기본 회복 R₀</label><span id="valR0" class="mono" style="color:#38e4ec;font-weight:800;">4.2</span></div>
+            <div class="slider-top"><label for="slR0">기본 회복 R₀</label><span id="valR0" class="mono" style="color:#9AD4F5;font-weight:800;">4.2</span></div>
             <input id="slR0" type="range" min="2.0" max="8.0" step="0.1" value="4.2" />
           </div>
           <div class="slider-row">
-            <div class="slider-top"><label for="slRmax">회복 상한 Rmax</label><span id="valRmax" class="mono" style="color:#38e4ec;font-weight:800;">9.0</span></div>
+            <div class="slider-top"><label for="slRmax">회복 상한 Rmax</label><span id="valRmax" class="mono" style="color:#9AD4F5;font-weight:800;">9.0</span></div>
             <input id="slRmax" type="range" min="5.0" max="14.0" step="0.5" value="9.0" />
           </div>
         </div>

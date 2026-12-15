@@ -25,7 +25,13 @@ AI 특유의 어설픈 결과물(믹셀, 흐린 외곽선, 과잉 디테일)을 
    * 믹셀(서로 다른 픽셀 크기 혼용) 금지. **과도기 예외:** 기존 360 격자 procedural 도형(2디바이스 픽셀 도트)은 720 격자 아트로 순차 교체할 때까지 허용. 새로 만드는 그래픽은 360 격자로 그리지 말 것.
    * `ctx.setTransform`/`resetTransform` 직접 호출 금지 (기본 2배 변환이 깨짐) — `save()/restore()`만 사용.
 2. **단일 팔레트 (One Palette):**
-   * **20색 고정 팔레트(`PAL`)** 외의 색상 사용 금지.
+   * **단청 오방색 32색 고정 팔레트(`PAL`)** 외의 색상 사용 금지. 색은 추가·삭제하지 말고 값만 조정 (순서 = 광원 인덱스).
+     * 무채·밤 `ink · night · stoneDark · stoneMid · stoneLight · hanji · flash` / 적 `redDark · redMid · redBright` / 흙 `woodDark · woodMid · tan`
+     * 피부 `skinShadow · skin · skinLight` / 금 `goldDark · goldMid · goldBright` / 녹 `greenDark · greenMid · greenLight · greenBright`
+     * 청 `blueDark · slate · blueMid · blueLight · blueBright` / 요괴·꽃 `violetDark · plum · violetMid · pink`
+     * 이전 네온 키(`void`, `trapMid`, `cyanMid` 등 18개)는 `PAL_ALIAS`로 새 색에 연결된 호환용. **새 코드는 32색 키만 사용.**
+     * 명도 대역: 배경 원경은 `ink·night·blueDark·stoneDark·greenDark·violetDark`, 계단은 `stoneMid`(옆)·`hanji`(윗면), 위험 신호는 `redMid·redBright`만.
+     * 광원(`lighting.js`)은 색마다 neutral·warm(횃불·불꽃)·cool(번개·달빛) 5단계 램프 3벌을 가짐. 색을 바꾸면 램프 표도 같이 확인.
    * **반투명 알파 블렌딩(`rgba`, `globalAlpha`) 금지.** 조명·피격·페이드·파티클은 모두 팔레트 내 색상 단계 교체로만 표현.
 3. **명도 분리 검수 (Grayscale Value Check):**
    * 흑백 필터(`grayscale(100%)`)를 켰을 때 **배경 < 계단 < 플레이어·적·위험 요소** 순으로 명도가 뚜렷하게 분리되어야 함.
@@ -99,7 +105,7 @@ step-breaker/
 ├── index.html          # 캔버스 및 UI 껍데기 (레이아웃만 담당)
 ├── RULES.md            # 본 규칙서 (항상 최우선 참조)
 └── src/
-    ├── palette.js      # 20색 PAL 상수 및 정수 픽셀 드로잉 유틸
+    ├── palette.js      # 32색 PAL 상수(+이전 키 별칭), 720×1280 캔버스, 정수 픽셀 드로잉 유틸
     ├── balance.js      # 이언 슈라이더 수식, 스킬 풀, 상수
     ├── audio.js        # Web Audio API 8비트 신디사이저 (try/catch 보호)
     ├── pixelfx.js      # 프로시저럴 이펙트 & 캐릭터/적 렌더러
@@ -119,4 +125,4 @@ step-breaker/
 1. **최소 변경 (Diff-Only):** 요청받은 모듈 파일만 수정하고, 관련 없는 파일이나 레이아웃을 임의로 재작성하지 말 것.
 2. **안전한 오디오/스토리지:** 모든 `AudioContext`와 `localStorage` 호출은 `try/catch`로 감싸 실행 차단을 방지할 것.
 3. **고정 타임스텝 유지:** 물리·타이머 업데이트는 `FIXED_DT = 1/60` 고정 스텝으로 유지해 60Hz/120Hz 기기 간 속도 차이를 없앨 것.
-4. **기능 추가 전 검증:** 새 기믹이나 보스를 추가할 때는 반드시 `RULES.md`의 20색 팔레트와 2버튼 원칙을 위배하지 않는지 먼저 확인할 것.
+4. **기능 추가 전 검증:** 새 기믹이나 보스를 추가할 때는 반드시 `RULES.md`의 32색 팔레트와 2버튼 원칙을 위배하지 않는지 먼저 확인할 것.

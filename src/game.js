@@ -70,7 +70,7 @@ const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
-// 5B. RUNTIME PAL 20-COLOR SPRITE LOADER (SAFE PROCEDURAL FALLBACK)
+// 5B. RUNTIME PAL 32-COLOR SPRITE LOADER (SAFE PROCEDURAL FALLBACK)
 // =====================================================================
 const Sprites = {
   manifestUrl: './assets/sprites/manifest.json',
@@ -1428,7 +1428,7 @@ function updateFixed(dt) {
 }
 
 // =====================================================================
-// 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (20-COLOR PAL)
+// 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (32-COLOR PAL)
 // =====================================================================
 function drawFeverBackdrop() {
   // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)

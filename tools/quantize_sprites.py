@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""quantize_sprites.py — 나노바나나 3 투명 배경 PNG를 스텝 브레이커 20색 PAL 도트 스프라이트로 변환.
+"""quantize_sprites.py — 나노바나나 3 투명 배경 PNG를 스텝 브레이커 32색 PAL 도트 스프라이트로 변환.
 
 규칙 (RULES.md):
-  1. src/palette.js의 20색 고정 팔레트(PAL) 외 색상 0% (가장 가까운 PAL 단색으로 매핑)
+  1. src/palette.js의 32색 고정 팔레트(PAL) 외 색상 0% (가장 가까운 PAL 단색으로 매핑)
   2. 알파 채널은 임계값(기본 128) 기준으로 0(완전 투명) 또는 255(완전 불투명)으로 이진화 (반투명 0%)
   3. 고해상도 도트 규격(주인공 96x96, 일반 적 80x80, 보스 224x224, 타일 88x32)으로 영역 평균(BOX) 축소
      — AI가 그린 고해상도 원본은 Nearest로 줄이면 노이즈가 심해서 기본값을 BOX로 둠 (--resample nearest로 변경 가능)
@@ -72,10 +72,11 @@ SHEET_SPECS: Dict[str, Dict[str, object]] = {
 }
 
 RGB = Tuple[int, int, int]
+PAL_SIZE = 32  # src/palette.js 단청 오방색 32색
 
 
 def load_palette_from_js(palette_js: Path) -> List[Tuple[str, str, RGB]]:
-    """src/palette.js의 PAL 객체에서 20색 헥스 코드를 직접 파싱."""
+    """src/palette.js의 PAL 객체에서 32색 헥스 코드를 직접 파싱 (별칭 PAL_ALIAS는 제외)."""
     text = palette_js.read_text(encoding="utf-8")
     m = re.search(r"const\s+PAL\s*=\s*\{([\s\S]*?)\};", text)
     if not m:
@@ -86,13 +87,13 @@ def load_palette_from_js(palette_js: Path) -> List[Tuple[str, str, RGB]]:
         hx_low = hx.lower()
         rgb = (int(hx_low[1:3], 16), int(hx_low[3:5], 16), int(hx_low[5:7], 16))
         entries.append((name, hx_low, rgb))
-    if len(entries) != 20:
-        raise ValueError(f"PAL 색상은 정확히 20개여야 합니다 (발견: {len(entries)}개)")
+    if len(entries) != PAL_SIZE:
+        raise ValueError(f"PAL 색상은 정확히 {PAL_SIZE}개여야 합니다 (발견: {len(entries)}개)")
     return entries
 
 
 def nearest_pal_rgb(rgb: RGB, pal_rgbs: List[RGB]) -> RGB:
-    """인간 시각 가중 유클리드 거리(2R, 4G, 3B)로 가장 가까운 PAL 20색 반환."""
+    """인간 시각 가중 유클리드 거리(2R, 4G, 3B)로 가장 가까운 PAL 32색 반환."""
     r, g, b = rgb
     best = pal_rgbs[0]
     best_dist = 1 << 30
@@ -166,7 +167,7 @@ def quantize_image(
     else:
         resized = rgba.convert("RGBa").resize((target_w, target_h), resample=Image.Resampling.BOX).convert("RGBA")
 
-    # 2) 알파 이진화 (0 또는 255) + 20색 PAL 최근접 단색 매핑
+    # 2) 알파 이진화 (0 또는 255) + 32색 PAL 최근접 단색 매핑
     get_px = lambda im_obj: list(im_obj.get_flattened_data()) if hasattr(im_obj, "get_flattened_data") else list(im_obj.getdata())
     cache: Dict[RGB, RGB] = {}
     used_colors = set()
@@ -190,7 +191,7 @@ def quantize_image(
     out_img = Image.new("RGBA", (target_w, target_h))
     out_img.putdata(out_pixels)
 
-    # 3) 출력 무결성 자가 검증 (20색 PAL 100%, 반투명 픽셀 0개)
+    # 3) 출력 무결성 자가 검증 (32색 PAL 100%, 반투명 픽셀 0개)
     pal_set = set(pal_rgbs)
     for r, g, b, a in get_px(out_img):
         assert a in (0, 255), f"반투명 픽셀 잔존: alpha={a}"
@@ -275,7 +276,7 @@ def build_sprites(
 
 
 def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="나노바나나 3 투명 배경 PNG → 20색 PAL 도트 스프라이트 양자화")
+    p = argparse.ArgumentParser(description="나노바나나 3 투명 배경 PNG → 32색 PAL 도트 스프라이트 양자화")
     p.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="원본 PNG 폴더 (기본: assets/raw)")
     p.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR, help="변환 결과 폴더 (기본: assets/sprites)")
     p.add_argument("--palette", type=Path, default=DEFAULT_PALETTE_JS, help="PAL 정의 JS (기본: src/palette.js)")

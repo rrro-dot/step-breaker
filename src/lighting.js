@@ -1,42 +1,23 @@
-// lighting.js — 2D 노말 맵 실시간 픽셀 광원 시스템 (PAL 20색 5단계 램프 · Zero-GC 120Hz Uint32Array 셰이더)
-import { PAL, ctx } from './palette.js';
+// lighting.js — 2D 노말 맵 실시간 픽셀 광원 시스템 (PAL 32색 5단계 램프 · Zero-GC 120Hz Uint32Array 셰이더)
+import { PAL, PAL_KEYS, ctx } from './palette.js';
+
+const PAL_N = PAL_KEYS.length; // 32
 
 // =====================================================================
-// 1. 20-COLOR PAL INDEX TABLE & PORTABLE UINT32 PACKING (ZERO ALPHA BLEND)
+// 1. 32-COLOR PAL INDEX TABLE & PORTABLE UINT32 PACKING (ZERO ALPHA BLEND)
 // =====================================================================
-const PAL_KEYS = [
-  'void',     // 0  #0f0c1d (외곽선 — 라이팅 제외)
-  'bgDark',   // 1  #1a1433
-  'bgMid',    // 2  #2a2052
-  'bgLight',  // 3  #433575
-  'stairMid', // 4  #8a82b8
-  'stairTop', // 5  #d8d3f5
-  'white',    // 6  #ffffff
-  'goldHi',   // 7  #fff3a1
-  'goldMid',  // 8  #ffd952
-  'goldBot',  // 9  #c9881a
-  'woodDark', // 10 #6e3d19
-  'limeHi',   // 11 #d4ff33
-  'limeMid',  // 12 #7acc14
-  'mintMid',  // 13 #3ee89e
-  'flameHi',  // 14 #ffb84d
-  'flameMid', // 15 #ff7a29
-  'trapMid',  // 16 #ff3b6b
-  'trapBot',  // 17 #8f173c
-  'cyanMid',  // 18 #38e4ec
-  'steelMid', // 19 #9fb4c7
-];
+// 32색 본체 키는 palette.js의 PAL_KEYS (인덱스 0..31). 별칭 키는 같은 색 값이라 인덱스 조회에 영향 없음.
 
 const PAL_HEX = PAL_KEYS.map((k) => PAL[k].toLowerCase());
 const HEX_TO_IDX = new Map(PAL_HEX.map((hx, idx) => [hx, idx]));
 
-const PAL_RGB = new Uint8Array(20 * 3);
-const PAL_LUMA = new Float32Array(20);
-const _packBuf = new ArrayBuffer(20 * 4);
+const PAL_RGB = new Uint8Array(PAL_N * 3);
+const PAL_LUMA = new Float32Array(PAL_N);
+const _packBuf = new ArrayBuffer(PAL_N * 4);
 const _packU8 = new Uint8ClampedArray(_packBuf);
 const PAL_U32 = new Uint32Array(_packBuf);
 
-for (let i = 0; i < 20; i++) {
+for (let i = 0; i < PAL_N; i++) {
   const hx = PAL_HEX[i];
   const r = parseInt(hx.slice(1, 3), 16);
   const g = parseInt(hx.slice(3, 5), 16);
@@ -52,10 +33,10 @@ for (let i = 0; i < 20; i++) {
 }
 
 const TRANSPARENT = 255;
-const OUTLINE_IDX = 0; // PAL.void (#0f0c1d)
+const OUTLINE_IDX = 0; // PAL.ink (외곽선)
 
 function palIndexOf(color) {
-  if (typeof color === 'number') return color >= 0 && color < 20 ? color : 0;
+  if (typeof color === 'number') return color >= 0 && color < PAL_N ? color : 0;
   const idx = HEX_TO_IDX.get(String(color).toLowerCase());
   return idx !== undefined ? idx : 0;
 }
@@ -63,7 +44,7 @@ function palIndexOf(color) {
 function nearestPalIndex(r, g, b) {
   let best = 0;
   let bestDist = 1 << 30;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < PAL_N; i++) {
     const dr = r - PAL_RGB[i * 3];
     const dg = g - PAL_RGB[i * 3 + 1];
     const db = b - PAL_RGB[i * 3 + 2];
@@ -78,85 +59,121 @@ function nearestPalIndex(r, g, b) {
 }
 
 // =====================================================================
-// 2. 20-COLOR PAL 5-STEP SHADING RAMP TABLE (0: 최암 ~ 4: 최명/하이라이트)
+// 2. 32-COLOR PAL 5-STEP SHADING RAMP TABLE (0: 최암 ~ 4: 최명/하이라이트)
 //    neutral / warm(횃불·폭탄·피버) / cool(번개·타격 섬광)
-//    모든 항목은 0..19 PAL 인덱스 전용 (PAL 외 색상·반투명 절대 생성 불가)
+//    모든 항목은 0..31 PAL 인덱스 전용 (PAL 외 색상·반투명 절대 생성 불가)
 // =====================================================================
 const PAL_RAMP = {
   neutral: [
-    [0, 0, 0, 0, 0],     // 0  void (외곽선 고정)
-    [0, 1, 1, 2, 3],     // 1  bgDark
-    [1, 1, 2, 3, 4],     // 2  bgMid
-    [1, 2, 3, 4, 5],     // 3  bgLight
-    [2, 3, 4, 5, 6],     // 4  stairMid
-    [3, 4, 5, 6, 6],     // 5  stairTop
-    [4, 5, 6, 6, 6],     // 6  white
-    [9, 8, 7, 6, 6],     // 7  goldHi
-    [10, 9, 8, 7, 6],    // 8  goldMid
-    [10, 10, 9, 8, 7],   // 9  goldBot
-    [1, 10, 10, 9, 14],  // 10 woodDark
-    [12, 12, 11, 7, 6],  // 11 limeHi
-    [2, 13, 12, 11, 7],  // 12 limeMid
-    [2, 3, 13, 18, 6],   // 13 mintMid
-    [10, 15, 14, 8, 7],  // 14 flameHi
-    [17, 10, 15, 14, 7], // 15 flameMid
-    [17, 17, 16, 15, 7], // 16 trapMid
-    [1, 17, 17, 16, 15], // 17 trapBot
-    [2, 3, 18, 5, 6],    // 18 cyanMid
-    [2, 3, 19, 5, 6],    // 19 steelMid
+    [ 0,  0,  0,  0,  0], //  0 ink         ink → ink → ink → ink → ink
+    [ 0,  0,  1,  2,  3], //  1 night       ink → ink → night → stoneDark → stoneMid
+    [ 0,  1,  2,  3,  4], //  2 stoneDark   ink → night → stoneDark → stoneMid → stoneLight
+    [ 1,  2,  3,  4,  5], //  3 stoneMid    night → stoneDark → stoneMid → stoneLight → hanji
+    [ 2,  3,  4,  5,  6], //  4 stoneLight  stoneDark → stoneMid → stoneLight → hanji → flash
+    [ 3,  4,  5,  6,  6], //  5 hanji       stoneMid → stoneLight → hanji → flash → flash
+    [ 4,  5,  6,  6,  6], //  6 flash       stoneLight → hanji → flash → flash → flash
+    [10, 10,  7,  8,  9], //  7 redDark     woodDark → woodDark → redDark → redMid → redBright
+    [10,  7,  8,  9, 17], //  8 redMid      woodDark → redDark → redMid → redBright → goldMid
+    [ 7,  8,  9, 17, 18], //  9 redBright   redDark → redMid → redBright → goldMid → goldBright
+    [ 0,  0, 10, 11, 12], // 10 woodDark    ink → ink → woodDark → woodMid → tan
+    [ 0, 10, 11, 12,  5], // 11 woodMid     ink → woodDark → woodMid → tan → hanji
+    [10, 11, 12,  5,  6], // 12 tan         woodDark → woodMid → tan → hanji → flash
+    [10, 11, 13, 14, 15], // 13 skinShadow  woodDark → woodMid → skinShadow → skin → skinLight
+    [11, 13, 14, 15,  6], // 14 skin        woodMid → skinShadow → skin → skinLight → flash
+    [13, 14, 15,  6,  6], // 15 skinLight   skinShadow → skin → skinLight → flash → flash
+    [10, 11, 16, 17, 18], // 16 goldDark    woodDark → woodMid → goldDark → goldMid → goldBright
+    [11, 16, 17, 18,  6], // 17 goldMid     woodMid → goldDark → goldMid → goldBright → flash
+    [16, 17, 18,  6,  6], // 18 goldBright  goldDark → goldMid → goldBright → flash → flash
+    [ 0,  1, 19, 20, 21], // 19 greenDark   ink → night → greenDark → greenMid → greenLight
+    [ 1, 19, 20, 21, 22], // 20 greenMid    night → greenDark → greenMid → greenLight → greenBright
+    [19, 20, 21, 22,  6], // 21 greenLight  greenDark → greenMid → greenLight → greenBright → flash
+    [20, 21, 22,  6,  6], // 22 greenBright greenMid → greenLight → greenBright → flash → flash
+    [ 0,  1, 23, 25, 26], // 23 blueDark    ink → night → blueDark → blueMid → blueLight
+    [ 1, 23, 24,  4,  5], // 24 slate       night → blueDark → slate → stoneLight → hanji
+    [ 1, 23, 25, 26, 27], // 25 blueMid     night → blueDark → blueMid → blueLight → blueBright
+    [23, 25, 26, 27,  6], // 26 blueLight   blueDark → blueMid → blueLight → blueBright → flash
+    [25, 26, 27,  6,  6], // 27 blueBright  blueMid → blueLight → blueBright → flash → flash
+    [ 0,  1, 28, 30, 31], // 28 violetDark  ink → night → violetDark → violetMid → pink
+    [ 0,  7, 29, 31, 15], // 29 plum        ink → redDark → plum → pink → skinLight
+    [ 1, 28, 30, 31, 15], // 30 violetMid   night → violetDark → violetMid → pink → skinLight
+    [28, 30, 31, 15,  6], // 31 pink        violetDark → violetMid → pink → skinLight → flash
   ],
   warm: [
-    [0, 0, 0, 0, 0],     // 0  void
-    [0, 1, 2, 10, 9],    // 1  bgDark
-    [1, 2, 10, 9, 14],   // 2  bgMid
-    [2, 3, 10, 9, 8],    // 3  bgLight
-    [2, 3, 4, 14, 7],    // 4  stairMid
-    [3, 4, 5, 7, 6],     // 5  stairTop
-    [4, 5, 6, 7, 6],     // 6  white
-    [9, 8, 7, 7, 6],     // 7  goldHi
-    [10, 9, 8, 7, 6],    // 8  goldMid
-    [10, 10, 9, 14, 7],  // 9  goldBot
-    [1, 10, 10, 9, 8],   // 10 woodDark
-    [12, 12, 11, 7, 6],  // 11 limeHi
-    [10, 12, 12, 8, 7],  // 12 limeMid
-    [2, 12, 13, 11, 7],  // 13 mintMid
-    [10, 15, 14, 7, 6],  // 14 flameHi
-    [17, 15, 15, 14, 8], // 15 flameMid
-    [17, 17, 16, 14, 7], // 16 trapMid
-    [1, 17, 17, 16, 14], // 17 trapBot
-    [2, 13, 18, 7, 6],   // 18 cyanMid
-    [2, 4, 19, 14, 7],   // 19 steelMid
+    [ 0,  0,  0,  0,  0], //  0 ink         ink → ink → ink → ink → ink
+    [ 0,  0,  1, 12, 18], //  1 night       ink → ink → night → tan → goldBright
+    [ 0,  1,  2, 12, 18], //  2 stoneDark   ink → night → stoneDark → tan → goldBright
+    [10,  2,  3, 12, 18], //  3 stoneMid    woodDark → stoneDark → stoneMid → tan → goldBright
+    [10,  3,  4, 12, 18], //  4 stoneLight  woodDark → stoneMid → stoneLight → tan → goldBright
+    [ 3,  4,  5, 18,  6], //  5 hanji       stoneMid → stoneLight → hanji → goldBright → flash
+    [ 4,  5,  6,  6,  6], //  6 flash       stoneLight → hanji → flash → flash → flash
+    [10, 10,  7,  8,  9], //  7 redDark     woodDark → woodDark → redDark → redMid → redBright
+    [10,  7,  8,  9, 17], //  8 redMid      woodDark → redDark → redMid → redBright → goldMid
+    [ 7,  8,  9, 17, 18], //  9 redBright   redDark → redMid → redBright → goldMid → goldBright
+    [ 0,  0, 10, 11, 12], // 10 woodDark    ink → ink → woodDark → woodMid → tan
+    [ 0, 10, 11, 12,  5], // 11 woodMid     ink → woodDark → woodMid → tan → hanji
+    [10, 11, 12,  5,  6], // 12 tan         woodDark → woodMid → tan → hanji → flash
+    [10, 11, 13, 14, 15], // 13 skinShadow  woodDark → woodMid → skinShadow → skin → skinLight
+    [11, 13, 14, 15,  6], // 14 skin        woodMid → skinShadow → skin → skinLight → flash
+    [13, 14, 15,  6,  6], // 15 skinLight   skinShadow → skin → skinLight → flash → flash
+    [10, 11, 16, 17, 18], // 16 goldDark    woodDark → woodMid → goldDark → goldMid → goldBright
+    [11, 16, 17, 18,  6], // 17 goldMid     woodMid → goldDark → goldMid → goldBright → flash
+    [16, 17, 18,  6,  6], // 18 goldBright  goldDark → goldMid → goldBright → flash → flash
+    [ 0,  1, 19, 20, 18], // 19 greenDark   ink → night → greenDark → greenMid → goldBright
+    [10, 19, 20, 21, 18], // 20 greenMid    woodDark → greenDark → greenMid → greenLight → goldBright
+    [10, 20, 21, 22, 18], // 21 greenLight  woodDark → greenMid → greenLight → greenBright → goldBright
+    [20, 21, 22, 18,  6], // 22 greenBright greenMid → greenLight → greenBright → goldBright → flash
+    [ 0,  1, 23, 25, 18], // 23 blueDark    ink → night → blueDark → blueMid → goldBright
+    [10, 23, 24, 12, 18], // 24 slate       woodDark → blueDark → slate → tan → goldBright
+    [10, 23, 25, 26, 18], // 25 blueMid     woodDark → blueDark → blueMid → blueLight → goldBright
+    [10, 25, 26, 27, 18], // 26 blueLight   woodDark → blueMid → blueLight → blueBright → goldBright
+    [25, 26, 27, 18,  6], // 27 blueBright  blueMid → blueLight → blueBright → goldBright → flash
+    [ 0,  1, 28, 30, 18], // 28 violetDark  ink → night → violetDark → violetMid → goldBright
+    [ 0,  7, 29, 31, 15], // 29 plum        ink → redDark → plum → pink → skinLight
+    [ 7, 28, 30, 31, 18], // 30 violetMid   redDark → violetDark → violetMid → pink → goldBright
+    [ 7, 30, 31, 15, 18], // 31 pink        redDark → violetMid → pink → skinLight → goldBright
   ],
   cool: [
-    [0, 0, 0, 0, 0],     // 0  void
-    [0, 1, 2, 3, 18],    // 1  bgDark
-    [1, 2, 3, 4, 18],    // 2  bgMid
-    [1, 2, 3, 19, 18],   // 3  bgLight
-    [2, 3, 4, 18, 6],    // 4  stairMid
-    [3, 4, 5, 18, 6],    // 5  stairTop
-    [4, 5, 6, 18, 6],    // 6  white
-    [9, 8, 7, 6, 6],     // 7  goldHi
-    [10, 9, 8, 7, 6],    // 8  goldMid
-    [10, 9, 9, 8, 6],    // 9  goldBot
-    [1, 10, 3, 19, 5],   // 10 woodDark
-    [12, 12, 11, 18, 6], // 11 limeHi
-    [2, 12, 13, 18, 6],  // 12 limeMid
-    [2, 3, 13, 18, 6],   // 13 mintMid
-    [10, 15, 14, 7, 6],  // 14 flameHi
-    [17, 15, 14, 7, 6],  // 15 flameMid
-    [17, 17, 16, 5, 6],  // 16 trapMid
-    [1, 17, 17, 16, 5],  // 17 trapBot
-    [2, 3, 18, 6, 6],    // 18 cyanMid
-    [2, 3, 19, 18, 6],   // 19 steelMid
+    [ 0,  0,  0,  0,  0], //  0 ink         ink → ink → ink → ink → ink
+    [ 0,  0,  1,  4, 27], //  1 night       ink → ink → night → stoneLight → blueBright
+    [ 0,  1,  2,  4, 27], //  2 stoneDark   ink → night → stoneDark → stoneLight → blueBright
+    [ 1,  2,  3,  4, 27], //  3 stoneMid    night → stoneDark → stoneMid → stoneLight → blueBright
+    [ 2,  3,  4,  4, 27], //  4 stoneLight  stoneDark → stoneMid → stoneLight → stoneLight → blueBright
+    [ 3,  4,  5,  6,  6], //  5 hanji       stoneMid → stoneLight → hanji → flash → flash
+    [ 4,  5,  6,  6,  6], //  6 flash       stoneLight → hanji → flash → flash → flash
+    [ 0, 28,  7,  8, 31], //  7 redDark     ink → violetDark → redDark → redMid → pink
+    [28,  7,  8,  9, 31], //  8 redMid      violetDark → redDark → redMid → redBright → pink
+    [29,  8,  9, 31,  6], //  9 redBright   plum → redMid → redBright → pink → flash
+    [ 0,  1, 10,  3,  4], // 10 woodDark    ink → night → woodDark → stoneMid → stoneLight
+    [ 1, 10, 11, 12,  4], // 11 woodMid     night → woodDark → woodMid → tan → stoneLight
+    [ 1, 11, 12, 12,  4], // 12 tan         night → woodMid → tan → tan → stoneLight
+    [10, 11, 13, 14, 27], // 13 skinShadow  woodDark → woodMid → skinShadow → skin → blueBright
+    [11, 13, 14, 15,  6], // 14 skin        woodMid → skinShadow → skin → skinLight → flash
+    [13, 14, 15,  6,  6], // 15 skinLight   skinShadow → skin → skinLight → flash → flash
+    [11, 11, 16, 17,  6], // 16 goldDark    woodMid → woodMid → goldDark → goldMid → flash
+    [11, 16, 17, 18,  6], // 17 goldMid     woodMid → goldDark → goldMid → goldBright → flash
+    [11, 17, 18,  6,  6], // 18 goldBright  woodMid → goldMid → goldBright → flash → flash
+    [ 0,  1, 19, 20, 21], // 19 greenDark   ink → night → greenDark → greenMid → greenLight
+    [ 1, 19, 20, 21, 22], // 20 greenMid    night → greenDark → greenMid → greenLight → greenBright
+    [19, 20, 21, 22,  6], // 21 greenLight  greenDark → greenMid → greenLight → greenBright → flash
+    [20, 21, 22,  6,  6], // 22 greenBright greenMid → greenLight → greenBright → flash → flash
+    [ 0,  1, 23, 25, 26], // 23 blueDark    ink → night → blueDark → blueMid → blueLight
+    [ 1, 23, 24,  4,  5], // 24 slate       night → blueDark → slate → stoneLight → hanji
+    [ 1, 23, 25, 26, 27], // 25 blueMid     night → blueDark → blueMid → blueLight → blueBright
+    [23, 25, 26, 27,  6], // 26 blueLight   blueDark → blueMid → blueLight → blueBright → flash
+    [25, 26, 27,  6,  6], // 27 blueBright  blueMid → blueLight → blueBright → flash → flash
+    [ 0,  1, 28, 30, 31], // 28 violetDark  ink → night → violetDark → violetMid → pink
+    [28,  7, 29, 31, 27], // 29 plum        violetDark → redDark → plum → pink → blueBright
+    [ 1, 28, 30, 31, 15], // 30 violetMid   night → violetDark → violetMid → pink → skinLight
+    [28, 30, 31, 15,  6], // 31 pink        violetDark → violetMid → pink → skinLight → flash
   ],
 };
 
 // 평탄화된 Uint32 LUT (인덱스 * 5 + 레벨 -> 즉시 ABGR Uint32 픽셀값 조회, 0-GC 고속 셰이더용)
-const RAMP_U32_NEUTRAL = new Uint32Array(20 * 5);
-const RAMP_U32_WARM = new Uint32Array(20 * 5);
-const RAMP_U32_COOL = new Uint32Array(20 * 5);
+const RAMP_U32_NEUTRAL = new Uint32Array(PAL_N * 5);
+const RAMP_U32_WARM = new Uint32Array(PAL_N * 5);
+const RAMP_U32_COOL = new Uint32Array(PAL_N * 5);
 
-for (let i = 0; i < 20; i++) {
+for (let i = 0; i < PAL_N; i++) {
   for (let lv = 0; lv < 5; lv++) {
     RAMP_U32_NEUTRAL[i * 5 + lv] = PAL_U32[PAL_RAMP.neutral[i][lv]];
     RAMP_U32_WARM[i * 5 + lv] = PAL_U32[PAL_RAMP.warm[i][lv]];
@@ -496,7 +513,7 @@ const Lighting = {
 };
 
 /**
- * 실시간 2D 노말 맵 픽셀 셰이더 렌더링 (Zero-GC Uint32Array + PAL 20색 5단계 램프).
+ * 실시간 2D 노말 맵 픽셀 셰이더 렌더링 (Zero-GC Uint32Array + PAL 32색 5단계 램프).
  * @param {object} baked bakeLitSprite / bakeProceduralSprite / bakeSheetFrame 결과
  * @param {number} cx 캔버스 기준 중앙 X (정수 반올림)
  * @param {number} bottomY 캔버스 기준 발바닥 하단 Y (정수 반올림)
@@ -519,7 +536,7 @@ function drawLitSprite(baked, cx, bottomY, opts = {}) {
   const u32 = buf.u32;
   const indices = baked.indices;
   const normals = baked.normals;
-  const whiteU32 = PAL_U32[6];
+  const whiteU32 = PAL_U32[PAL_KEYS.indexOf('flash')];
   const outlineU32 = PAL_U32[OUTLINE_IDX];
 
   if (!Lighting.enabled || whiteFlash) {
