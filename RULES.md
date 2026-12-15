@@ -130,3 +130,7 @@ step-breaker/
 2. **안전한 오디오/스토리지:** 모든 `AudioContext`와 `localStorage` 호출은 `try/catch`로 감싸 실행 차단을 방지할 것.
 3. **고정 타임스텝 유지:** 물리·타이머 업데이트는 `FIXED_DT = 1/60` 고정 스텝으로 유지해 60Hz/120Hz 기기 간 속도 차이를 없앨 것.
 4. **기능 추가 전 검증:** 새 기믹이나 보스를 추가할 때는 반드시 `RULES.md`의 32색 팔레트와 2버튼 원칙을 위배하지 않는지 먼저 확인할 것.
+5. **보스 구성 고정 (2026-12-16 기획자 확정):** 보스는 `BOSS_INTERVAL = 100`, `BOSS_CYCLE = ['gold_toad', 'iron_giant', 'slime_king', 'bomb_lord']` (100F 금두꺼비 → 200F 도깨비 대왕 → 300F 산군 호랑이 → 400F 이무기 → 500F부터 2바퀴).
+   * 보스 순서·종류·간격을 바꾸거나 보스를 추가·교체·삭제하는 작업은 **기획자(저장소 주인)가 그 작업을 직접 요청한 경우에만** 할 것. 외형 교체나 이펙트 추가 중에 순환을 함께 바꾸지 말 것.
+   * `assets/sprites/boss_haetae.png`·`boss_gumiho.png`·`boss_golden_toad.png`(PR #26)는 보관용이며 순환에 없음. 금두꺼비는 `boss_toad.png`(14칸 모션 시트, `tools/build_toad_boss.py`)를 사용.
+6. **충돌 방지 작업 순서:** 작업 시작 직전과 PR을 열기 직전에 `git fetch` 후 최신 `main` 기준으로 브랜치를 맞추고, 열려 있는 PR 목록을 확인해 같은 파일(`src/boss.js`·`src/balance.js`·`src/game.js`)을 고치는 PR이 있으면 PR 본문에 그 번호를 적을 것. `main` 직접 푸시 금지, 병합은 기획자 승인 후.
