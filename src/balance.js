@@ -107,12 +107,12 @@ function getGoldMult() {
 function getWarpSteps() { return 4 + S.builds.lightning * 2; }
 
 // 보스 순환(BOSS_INTERVAL마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 진입 예고 상수
-// 이벤트 주기 (층) — 보스 100층마다, 일반 상점·갈림길은 보스 사이 중간에 배치
-const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F … (BOSS_CYCLE 순서대로)
+// 이벤트 주기 (층) — 보스 200층마다, 일반 상점·갈림길은 보스 사이 중간에 배치
+const BOSS_INTERVAL = 200;                    // 200F → 400F → 600F … (BOSS_CYCLE 순서대로)
 const BOSS_APPROACH_STEPS = 5;                // 보스 층 5계단 전부터 특수 계단 + 카운트다운
 const BOSS_CUTIN_DUR = 0.6;                   // 보스 층 도달 시 WARNING!! + 보스 이름 컷인 지속 시간(초)
-const SHOP_FIRST = 50, SHOP_INTERVAL = 100;   // 50·150·250F 안전 지대 상점 (보스 처치 시 보스 상점은 별도)
-const FORK_OFFSET = 25, FORK_INTERVAL = 50;   // 25·75·125F … 갈림길
+const SHOP_FIRST = 100, SHOP_INTERVAL = 200;  // 100·300·500F 안전 지대 상점 (보스 처치 시 보스 상점은 별도)
+const FORK_OFFSET = 50, FORK_INTERVAL = 100;  // 50·150·250F … 갈림길
 
 const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
 function getBossTypeForFloor(floor) {
