@@ -429,6 +429,7 @@ const Lighting = {
   dirY: -0.62,
   dirZ: 0.66,
   dirIntensity: 0.42,
+  rangeScale: 1,
   activeCount: 0,
   lastShadedPixels: 0,
 
@@ -447,9 +448,10 @@ const Lighting = {
     return this.enabled;
   },
 
-  beginFrame() {
+  beginFrame(rangeScale = 1) {
     this.activeCount = 0;
     this.lastShadedPixels = 0;
+    this.rangeScale = Math.max(0.25, Number(rangeScale) || 1);
   },
 
   clearFlashes() {
@@ -458,13 +460,16 @@ const Lighting = {
 
   addLight(x, y, radius, intensity, tint = 'warm', z = 44) {
     if (this.activeCount >= MAX_LIGHTS || radius <= 1 || intensity <= 0) return;
+    const sc = this.rangeScale;
+    const effR = radius * sc;
+    const effZ = z * sc;
     const L = _lightPool[this.activeCount++];
     L.x = x;
     L.y = y;
-    L.z = z;
-    L.radius = radius;
-    L.r2 = radius * radius;
-    L.invR = 1 / radius;
+    L.z = effZ;
+    L.radius = effR;
+    L.r2 = effR * effR;
+    L.invR = 1 / effR;
     L.intensity = intensity;
     L.tint = parseTint(tint);
   },
@@ -523,7 +528,7 @@ function drawLitSprite(baked, cx, bottomY, opts = {}) {
   if (!baked || !baked.indices || !baked.normals) return false;
   const bw = baked.w;
   const bh = baked.h;
-  const scale = Math.max(1, Math.round(opts.scale || 1));
+  const scale = Math.max(0.25, Number(opts.scale) || 1);
   const dw = Math.max(1, Math.round(opts.w || bw * scale));
   const dh = Math.max(1, Math.round(opts.h || bh * scale));
   const dx = Math.round(cx - dw / 2);

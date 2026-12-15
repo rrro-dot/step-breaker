@@ -1,5 +1,6 @@
 // pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
+import { STAIR_H, STAIR_W } from './balance.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, drawSpriteFrame } from './game.js';
 import { createFrame, clearFrame, createFx, createAct, composite } from './vendor/pixelfx/core/index.js';
@@ -730,29 +731,30 @@ function drawBackground() {
 
   drawSkyBands(zone.sky);
 
-  // 별 (아주 느린 패럴랙스)
+  // 별 (캔버스 전체 풀블리드 · 아주 느린 패럴랙스)
   if (zone.stars) {
-    const top = VIEW.hudTop + 30;
-    const span = Math.max(80, H - top);
-    for (let i = 0; i < 26; i++) {
-      const y = ((i * 97 + Math.floor(rise * 0.04)) % span) + top;
+    const starCount = isPC ? 36 : 32;
+    const span = Math.max(120, H);
+    for (let i = 0; i < starCount; i++) {
+      const y = ((i * 97 + Math.floor(rise * 0.04)) % span);
       rect((i * 73 + 19) % W, y, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1, i % 3 === 0 ? PAL.hanji : PAL.stoneLight);
     }
   }
   // 해·달 (화면 고정 원경)
-  const discTop = VIEW.hudTop + (isPC ? 54 : 96);
-  if (zone.moon) drawPixelDisc(Math.round(W * (zone.sun ? 0.24 : 0.74)), discTop, isPC ? 14 : 18, PAL.hanji, PAL.stoneLight);
-  if (zone.sun) drawPixelDisc(Math.round(W * 0.76), discTop + 6, isPC ? 15 : 20, PAL.redMid, PAL.redBright);
+  const discTop = VIEW.hudTop + (isPC ? 62 : 102);
+  if (zone.moon) drawPixelDisc(Math.round(W * (zone.sun ? 0.22 : 0.76)), discTop, isPC ? 16 : 20, PAL.hanji, PAL.stoneLight);
+  if (zone.sun) drawPixelDisc(Math.round(W * 0.78), discTop + 6, isPC ? 17 : 22, PAL.redMid, PAL.redBright);
 
-  // 공중 파츠 레이어 (층 높이에 따라 무한 스폰 · 해시 배치라 프레임마다 결정적)
+  // 공중 파츠 레이어 (층 높이에 따라 전폭 풀블리드 무한 스폰 · 1.5배 줌 전경에 맞춰 파츠 스케일 상향)
   const t = S.tickCount;
+  const partBaseScale = isPC ? 1.15 : 1.25;
   zone.layers.forEach((L, li) => {
     const sheetFor = (part) => (L.dim || (part !== BG_P.FIRE && part !== BG_P.LANTERN) ? 'bg_parts_dim' : 'bg_parts'); // 광원(도깨비불·초롱)만 원색
-    const scale = L.scale || 1;
-    const partH = 80 * scale, partW = 80 * scale;
+    const scale = (L.scale || 1) * partBaseScale;
+    const partH = Math.round(80 * scale), partW = Math.round(80 * scale);
     const shift = rise * L.p;
-    const k0 = Math.floor((shift - partH) / L.cell);
-    const k1 = Math.ceil((shift + H + partH) / L.cell);
+    const k0 = Math.floor((shift - partH) / L.cell) - 1;
+    const k1 = Math.ceil((shift + H + partH) / L.cell) + 1;
     const totalW = L.parts.reduce((a, q) => a + q[1], 0);
     const camShiftX = -S.cam.x * L.p * 0.5;
     const wrapW = W + partW * 2;
@@ -779,9 +781,14 @@ function drawBackground() {
     }
   });
 
-  // 0층 바닥 (한옥 마을): 시작할 때만 발밑에 보이고 오를수록 아래로 사라짐
-  const groundDrop = rise * 0.6 + (isPC ? 170 : 110);
-  if (groundDrop < 330) drawSpriteFrame('bg_ground', 0, Math.round(W / 2), Math.round(H + groundDrop), { lit: false });
+  // 0층 바닥 (한옥 마을): 좌우 여유 풀블리드 채움 + 시작 시 하단 풍성하게 노출 후 등반에 따라 자연스럽게 하강
+  const groundW = Math.max(W + 96, isPC ? 576 : 480);
+  const groundH = Math.round(groundW * (632 / 960));
+  const groundDrop = rise * 0.45 + (isPC ? 84 : 28);
+  if (groundDrop < groundH + 40) {
+    const gx = Math.round(W / 2 + Math.max(-44, Math.min(44, -S.cam.x * 0.08)));
+    drawSpriteFrame('bg_ground', 0, gx, Math.round(H + groundDrop), { w: groundW, h: groundH, lit: false });
+  }
 }
 
 function drawDyingSpeechBubble(cx, cy) {
@@ -992,13 +999,14 @@ function heroMotionFrame() {
   return { sheet: 'hero_idle', frame: HERO_IDLE_SEQ[Math.floor(S.tickCount / HERO_IDLE_TICKS) % HERO_IDLE_SEQ.length] };
 }
 
-function drawRaymanHero(sx, sy) {
+function drawRaymanHero(sx, sy, scale = 1) {
   // 게임오버 화면에서도 사망 마지막 자세 유지 (갓이 날아간 뒤 다시 서 있는 모습으로 돌아가지 않게)
   if (S.state === 'DYING' || (S.state === 'GAMEOVER' && S.dying)) {
     drawDyingRaymanHero(sx, sy);
     return;
   }
   const d = S.player.dir;
+  const sc = Math.max(0.5, Number(scale) || 1);
   const cx = Math.round(sx + S.player.lungeX), cy = Math.round(sy);
   const bob = Math.round(Math.sin(S.tickCount * 0.16) * 1.5);
   const isPunch = S.player.animState === 'PUNCH';
@@ -1010,14 +1018,17 @@ function drawRaymanHero(sx, sy) {
   const yOff = isJump ? -7 : hasMotion ? 0 : isKick ? -4 : bob;
 
   if (S.feverTimer > 0) {
-    rect(cx - 18, cy - 38 + yOff, 36, 38, PAL.flameMid);
-    rect(cx - 14, cy - 34 + yOff, 28, 30, PAL.goldMid);
+    const fw = Math.round(36 * sc), fh = Math.round(38 * sc);
+    const iw = Math.round(28 * sc), ih = Math.round(30 * sc);
+    rect(cx - Math.round(fw / 2), cy - fh + yOff, fw, fh, PAL.redBright);
+    rect(cx - Math.round(iw / 2), cy - ih - Math.round(4 * sc) + yOff, iw, ih, PAL.goldMid);
   }
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
   const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
-  let drewSprite = (hasMotion && drawSpriteFrame(motion.sheet, motion.frame, cx, cy + yOff + 2, { flipX: d === -1 }))
-    || drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
+  const spriteOpts = sc !== 1 ? { flipX: d === -1, scale: sc } : { flipX: d === -1 };
+  let drewSprite = (hasMotion && drawSpriteFrame(motion.sheet, motion.frame, cx, cy + yOff + 2, spriteOpts))
+    || drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, spriteOpts);
 
   // 외부 시트 미로드 시에도 노말 맵 실시간 픽셀 광원 적용 (프로시저럴 레이맨 히어로 1회 베이킹 캐시)
   if (!drewSprite) {
@@ -1027,35 +1038,35 @@ function drawRaymanHero(sx, sy) {
     const baked = bakeProceduralSprite(key, 70, 44, (pRect) => {
       const bx = 35, by = 42;
       // 뒤쪽 운동화
-      pRect(bx - 15, by - 8, 12, 8, PAL.void);
-      pRect(bx - 14, by - 7, 10, 4, PAL.trapMid);
-      pRect(bx - 14, by - 3, 10, 2, PAL.white);
+      pRect(bx - 15, by - 8, 12, 8, PAL.ink);
+      pRect(bx - 14, by - 7, 10, 4, PAL.redMid);
+      pRect(bx - 14, by - 3, 10, 2, PAL.flash);
       // 앞쪽 운동화 (하이킥 시 전방 확장)
       const fsx = isKick ? bx + 24 : bx + 8;
       const fsy = isKick ? by - 19 : by - 7;
-      pRect(fsx - 7, fsy - 2, 14, 9, PAL.void);
-      pRect(fsx - 6, fsy - 1, 12, 5, steel ? PAL.cyanMid : PAL.trapMid);
-      pRect(fsx - 6, fsy + 4, 12, 2, PAL.white);
+      pRect(fsx - 7, fsy - 2, 14, 9, PAL.ink);
+      pRect(fsx - 6, fsy - 1, 12, 5, steel ? PAL.blueBright : PAL.redMid);
+      pRect(fsx - 6, fsy + 4, 12, 2, PAL.flash);
       // 몸통
-      pRect(bx - 9, by - 24, 18, 15, PAL.void);
-      pRect(bx - 7, by - 22, 14, 11, hit ? PAL.white : PAL.cyanMid);
-      pRect(bx - 5, by - 20, 10, 4, PAL.white);
+      pRect(bx - 9, by - 24, 18, 15, PAL.ink);
+      pRect(bx - 7, by - 22, 14, 11, hit ? PAL.flash : PAL.blueBright);
+      pRect(bx - 5, by - 20, 10, 4, PAL.flash);
       // 머리
       const hx = bx - 7 + (isPunch ? 2 : 0), hy = by - 37;
-      pRect(hx - 2, hy - 2, 18, 14, PAL.void);
-      pRect(hx, hy, 14, 10, PAL.flameHi);
-      pRect(hx, hy, 14, 3, PAL.trapMid);
-      pRect(hx + 7, hy + 4, 2, 4, PAL.void);
-      pRect(hx + 10, hy + 4, 2, 4, PAL.void);
+      pRect(hx - 2, hy - 2, 18, 14, PAL.ink);
+      pRect(hx, hy, 14, 10, PAL.goldMid);
+      pRect(hx, hy, 14, 3, PAL.redMid);
+      pRect(hx + 7, hy + 4, 2, 4, PAL.ink);
+      pRect(hx + 10, hy + 4, 2, 4, PAL.ink);
       // 뒤쪽 흰 장갑 주먹
-      pRect(bx - 18, by - 22, 10, 10, PAL.void);
-      pRect(bx - 17, by - 21, 8, 8, PAL.white);
+      pRect(bx - 18, by - 22, 10, 10, PAL.ink);
+      pRect(bx - 17, by - 21, 8, 8, PAL.flash);
       // 앞쪽 흰 장갑 주먹 (펀치 시 전방 돌진)
       const ffx = isPunch ? bx + 27 : bx + 13;
-      pRect(ffx - 6, by - 23, 12, 12, PAL.void);
-      pRect(ffx - 5, by - 22, 10, 10, PAL.white);
+      pRect(ffx - 6, by - 23, 12, 12, PAL.ink);
+      pRect(ffx - 5, by - 22, 10, 10, PAL.flash);
     });
-    drewSprite = drawLitSprite(baked, cx, cy + yOff + 2, { flipX: d === -1, whiteFlash: false });
+    drewSprite = drawLitSprite(baked, cx, cy + yOff + 2, { flipX: d === -1, whiteFlash: false, scale: sc });
   }
 
   if (!drewSprite) {
@@ -1241,15 +1252,22 @@ function drawEnemy(e, sx, sy) {
 
 function drawStair(s, ox, oy, isNext, isTele) {
   const sy = oy + s.y;
+  const sw = STAIR_W;
+  const hw = Math.floor(sw / 2);
+  const sh = STAIR_H;
   if (s.type === 'fork') {
     const lx = ox + s.leftX, rx = ox + s.rightX;
     if (!s.chosen || s.chosen === 'safe') {
-      rect(lx - 24, sy - 2, 48, 18, PAL.void); rect(lx - 22, sy, 44, 14, PAL.mintMid);
-      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.mintMid; ctx.fillText('💚 안전', lx, sy - 6); }
+      rect(lx - hw - 2, sy - 2, sw + 4, sh + 4, PAL.ink);
+      rect(lx - hw, sy, sw, sh, PAL.greenBright);
+      rect(lx - hw, sy + 5, sw, sh - 5, PAL.greenMid);
+      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.greenBright; ctx.fillText('💚 안전', lx, sy - 6); }
     }
     if (!s.chosen || s.chosen === 'risk') {
-      rect(rx - 24, sy - 2, 48, 18, PAL.void); rect(rx - 22, sy, 44, 14, PAL.goldMid);
-      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi; ctx.fillText('💰 위험', rx, sy - 6); }
+      rect(rx - hw - 2, sy - 2, sw + 4, sh + 4, PAL.ink);
+      rect(rx - hw, sy, sw, sh, PAL.goldBright);
+      rect(rx - hw, sy + 5, sw, sh - 5, PAL.goldMid);
+      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText('💰 위험', rx, sy - 6); }
     }
     return;
   }
@@ -1258,51 +1276,49 @@ function drawStair(s, ox, oy, isNext, isTele) {
     const baseSx = Math.round(ox + s.x);
     if (s.collapsed) {
       // 붕괴된 금 간 계단: 양쪽 부서진 작은 돌 조각 잔해만 표시
-      rect(baseSx - 22, sy + 2, 7, 6, PAL.void);
-      rect(baseSx - 21, sy + 3, 5, 4, PAL.bgMid);
-      rect(baseSx + 15, sy + 3, 7, 6, PAL.void);
-      rect(baseSx + 16, sy + 4, 5, 4, PAL.woodDark);
+      rect(baseSx - hw, sy + 2, 8, 6, PAL.ink);
+      rect(baseSx - hw + 1, sy + 3, 6, 4, PAL.blueDark);
+      rect(baseSx + hw - 8, sy + 3, 8, 6, PAL.ink);
+      rect(baseSx + hw - 7, sy + 4, 6, 4, PAL.woodDark);
       return;
     }
     const activeCrack = (s.index === S.floor && S.crackedTimer > 0 && S.feverTimer <= 0 && S.state === 'PLAYING') || s.crack > 0;
     const shakeX = activeCrack ? (S.tickCount % 2 === 0 ? 2 : -2) : 0;
     const sx = baseSx + shakeX;
     const crackCol = activeCrack
-      ? (S.tickCount % 6 < 3 ? PAL.flameMid : PAL.trapMid)
-      : PAL.void;
-    // 갈라진 석재/목재 톤 (#9fb4c7 상판 · #6e3d19 중판 · #2a2052 하단 그림자) 또는 타일 시트 슬롯 3
-    rect(sx - 24, sy - 2, 48, 18, isTele ? PAL.goldMid : (isNext ? PAL.cyanMid : PAL.void));
-    if (!drawSpriteFrame('tiles', 3, sx, sy + 15)) {
-      rect(sx - 22, sy, 44, 5, isTele ? PAL.white : PAL.steelMid);
-      rect(sx - 22, sy + 5, 44, 6, PAL.woodDark);
-      rect(sx - 22, sy + 11, 44, 3, PAL.bgMid);
-      // 상판 양쪽 석재/목재 결 디테일
-      rect(sx - 18, sy + 2, 8, 2, PAL.woodDark);
-      rect(sx + 10, sy + 2, 8, 2, PAL.bgMid);
+      ? (S.tickCount % 6 < 3 ? PAL.redBright : PAL.redMid)
+      : PAL.ink;
+    rect(sx - hw - 2, sy - 2, sw + 4, sh + 4, isTele ? PAL.goldMid : (isNext ? PAL.blueBright : PAL.ink));
+    if (!drawSpriteFrame('tiles', 3, sx, sy + sh + 1, { w: sw, h: sh + 2 })) {
+      rect(sx - hw, sy, sw, 5, isTele ? PAL.flash : PAL.stoneLight);
+      rect(sx - hw, sy + 5, sw, 7, PAL.woodDark);
+      rect(sx - hw, sy + 12, sw, sh - 12, PAL.blueDark);
+      rect(sx - hw + 4, sy + 2, 9, 2, PAL.woodDark);
+      rect(sx + hw - 13, sy + 2, 9, 2, PAL.blueDark);
     }
-    // 중앙 지그재그 픽셀 균열선 (#0f0c1d → 착지 시 #ff7a29 / #ff3b6b 고속 점멸)
+    // 중앙 지그재그 픽셀 균열선
     rect(sx - 2, sy, 4, 3, crackCol);
     rect(sx, sy + 3, 4, 3, crackCol);
     rect(sx - 3, sy + 6, 5, 3, crackCol);
     rect(sx - 1, sy + 9, 4, 3, crackCol);
-    rect(sx - 4, sy + 12, 4, 2, crackCol);
-    rect(sx - 8, sy + 2, 4, 2, crackCol);
-    rect(sx + 5, sy + 6, 4, 2, crackCol);
+    rect(sx - 4, sy + 12, 4, 3, crackCol);
+    rect(sx - 9, sy + 2, 4, 2, crackCol);
+    rect(sx + 6, sy + 6, 4, 2, crackCol);
 
     if (s.crack > 0) {
-      rect(sx - 22, sy + 17, 44, 5, PAL.void);
-      rect(sx - 21, sy + 18, Math.round(42 * (1 - s.crack)), 3, crackCol);
+      rect(sx - hw, sy + sh + 3, sw, 5, PAL.ink);
+      rect(sx - hw + 1, sy + sh + 4, Math.round((sw - 2) * (1 - s.crack)), 3, crackCol);
     }
     if (s.hourglass) {
       const hy = sy - 14 + Math.round(Math.sin(S.tickCount * 0.16) * 2);
-      rect(sx - 8, hy - 8, 16, 16, PAL.void);
+      rect(sx - 8, hy - 8, 16, 16, PAL.ink);
       rect(sx - 6, hy - 6, 12, 3, PAL.goldMid); rect(sx - 6, hy + 3, 12, 3, PAL.goldMid);
-      rect(sx - 4, hy - 3, 8, 6, PAL.cyanMid);
+      rect(sx - 4, hy - 3, 8, 6, PAL.blueBright);
     }
     if (s.index === S.targetFlagFloor) {
-      rect(sx + 18, sy - 28, 2, 28, PAL.white);
-      rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
-      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
+      rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
+      rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
+      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
       ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
     }
     if (isNext) {
@@ -1310,43 +1326,44 @@ function drawStair(s, ox, oy, isNext, isTele) {
       const ay = sy - 8;
       if (S.showNextArrowHighlight) {
         rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-        ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
+        ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
       } else {
-        ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.cyanMid; ctx.fillText(arrow, sx, ay);
+        ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
       }
     }
     return;
   }
 
   const sx = ox + s.x + (s.type === 'crumble' && s.crack > 0 ? Math.round((Math.random() - 0.5) * 4) : 0);
-  let topC = PAL.stairTop, midC = PAL.stairMid;
-  if (isTele) { topC = PAL.white; midC = PAL.goldMid; }
-  else if (s.type === 'gold') { topC = PAL.goldHi; midC = PAL.goldMid; }
-  else if (s.type === 'crumble') { topC = PAL.flameHi; midC = PAL.flameMid; }
+  let topC = PAL.hanji, midC = PAL.stoneMid;
+  if (isTele) { topC = PAL.flash; midC = PAL.goldMid; }
+  else if (s.type === 'gold') { topC = PAL.goldBright; midC = PAL.goldMid; }
+  else if (s.type === 'crumble') { topC = PAL.goldMid; midC = PAL.redBright; }
 
-  rect(sx - 24, sy - 2, 48, 18, isNext ? PAL.cyanMid : PAL.void);
+  rect(sx - hw - 2, sy - 2, sw + 4, sh + 4, isNext ? PAL.blueBright : PAL.ink);
   const tileSlot = s.type === 'gold' ? 1 : (s.type === 'crumble' ? 2 : 0);
-  if (isTele || !drawSpriteFrame('tiles', tileSlot, sx, sy + 15)) {
-    rect(sx - 22, sy, 44, 5, topC);
-    rect(sx - 22, sy + 5, 44, 9, midC);
+  if (isTele || !drawSpriteFrame('tiles', tileSlot, sx, sy + sh + 1, { w: sw, h: sh + 2 })) {
+    rect(sx - hw, sy, sw, 5, topC);
+    rect(sx - hw, sy + 5, sw, sh - 5, midC);
+    rect(sx - hw, sy + sh - 2, sw, 2, s.type === 'gold' ? PAL.goldDark : (s.type === 'crumble' ? PAL.redDark : PAL.stoneDark));
   }
 
   if (s.type === 'crumble' && s.crack > 0) {
-    rect(sx - 22, sy + 17, 44, 5, PAL.void);
-    rect(sx - 21, sy + 18, Math.round(42 * (1 - s.crack)), 3, PAL.trapMid);
+    rect(sx - hw, sy + sh + 3, sw, 5, PAL.ink);
+    rect(sx - hw + 1, sy + sh + 4, Math.round((sw - 2) * (1 - s.crack)), 3, PAL.redMid);
   }
   if (s.enemy && s.enemy.hp > 0) drawEnemy(s.enemy, sx, sy);
 
   if (s.hourglass) {
     const hy = sy - 14 + Math.round(Math.sin(S.tickCount * 0.16) * 2);
-    rect(sx - 8, hy - 8, 16, 16, PAL.void);
+    rect(sx - 8, hy - 8, 16, 16, PAL.ink);
     rect(sx - 6, hy - 6, 12, 3, PAL.goldMid); rect(sx - 6, hy + 3, 12, 3, PAL.goldMid);
-    rect(sx - 4, hy - 3, 8, 6, PAL.cyanMid);
+    rect(sx - 4, hy - 3, 8, 6, PAL.blueBright);
   }
   if (s.index === S.targetFlagFloor) {
-    rect(sx + 18, sy - 28, 2, 28, PAL.white);
-    rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
-    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
+    rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
+    rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
+    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
     ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
   }
   if (isNext) {
@@ -1354,9 +1371,9 @@ function drawStair(s, ox, oy, isNext, isTele) {
     const ay = (s.enemy && s.enemy.hp > 0) ? sy - 46 : sy - 8;
     if (S.showNextArrowHighlight) {
       rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
+      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
     } else {
-      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.cyanMid; ctx.fillText(arrow, sx, ay);
+      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
     }
   }
 }

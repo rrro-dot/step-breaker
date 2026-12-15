@@ -107,7 +107,12 @@ function computePCDisplaySize(availW, availH) {
   const ah = Math.max(1, availH || PC_H);
   const intScale = Math.min(Math.floor(aw / PC_W), Math.floor(ah / PC_H));
   if (intScale >= 1) {
-    return { intScale, cssW: PC_W * intScale, cssH: PC_H * intScale };
+    const fillW = (PC_W * intScale) / aw;
+    const fillH = (PC_H * intScale) / ah;
+    // 정수 배율이 화면 한 축을 92% 이상 채우면(예: 1920×1080 3배, 1280×720 2배) 정수 배율 우선, 아니면 4:3 비율로 꽉 채움
+    if (Math.max(fillW, fillH) >= 0.92) {
+      return { intScale, cssW: PC_W * intScale, cssH: PC_H * intScale };
+    }
   }
   const fit = Math.min(aw / PC_W, ah / PC_H);
   return {

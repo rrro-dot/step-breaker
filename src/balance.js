@@ -2,7 +2,7 @@
 import { S } from './game.js';
 
 // 계단 지오메트리 · 고정 타임스텝 · 붕괴 제한 시간 · 비피버 일반 타수
-const STEP_X = 36, STEP_Y = 24, STAIR_W = 44, STAIR_H = 14;
+const STEP_X = 46, STEP_Y = 28, STAIR_W = 52, STAIR_H = 16;
 const FIXED_DT = 1 / 60;
 const CRUMBLE_LIMIT = 0.8;
 const CRACKED_STAIR_MIN_FLOOR = 30;
@@ -231,14 +231,17 @@ const VIEWPORT_CFG = {
   pcWidth: 480,
   pcHeight: 360,
   pcMinWidth: 720,         // 가로형(landscape) PC 전환 기준 폭
-  pcPlayerAnchorY: 0.74,   // PC: 화면 상단 74% 지점(하단 ~26%) 고정 → 위쪽 224px 계단·보스 입구 시야 확보
-  pcStepY: 20,             // PC 360px 높이 맞춤 계단 수직 간격 (위쪽 11칸+ 시야)
+  pcZoom: 1.5,             // PC 카메라 줌 (RES 2 × 1.5 = 정확히 3배 정수 캔버스 픽셀)
+  mobileZoom: 1.5,         // 모바일 카메라 줌 (캐릭터·계단·적 비중 대폭 상향 + 3배 정수 캔버스 픽셀)
+  worldLightScale: 1.25,   // 확대된 계단 간격·발판 폭에 맞춘 월드 광원 반경 배율
+  pcPlayerAnchorY: 0.77,   // PC: 화면 상단 77% 지점 고정 → 1.5배 줌 기준 위쪽 ~7칸·보스 입구 시야 확보
+  pcStepY: 24,             // PC 360px 높이 맞춤 계단 수직 간격 (STAIR_H 16 대비 8px 쾌적한 간격)
   logicalWidth: 360,       // 모바일 고정 가로
   minHeight: 640,          // 모바일 16:9 하한
   maxHeight: 820,          // 모바일 20.5:9 상한
   defaultHeight: 780,      // 모바일 19.5:9 대표 기준 (360×780)
-  playerBottomRatio: 0.28, // 모바일: Flex 하단 버튼 분리 기준 캔버스 하단 28% 지점 고정 (상단 시야 72%)
-  mobileStepY: 24,         // 모바일 계단 수직 간격
+  playerBottomRatio: 0.27, // 모바일: Flex 하단 버튼 분리 기준 캔버스 하단 27% 지점 고정 (1.5배 줌 기준 10칸+ 시야)
+  mobileStepY: 28,         // 모바일 계단 수직 간격 (STAIR_H 16 대비 12px 쾌적한 간격)
 };
 
 export {
@@ -269,6 +272,8 @@ export {
   SHOP_FIRST,
   SHOP_INTERVAL,
   SKILL_POOL,
+  STAIR_H,
+  STAIR_W,
   STEP_X,
   STEP_Y,
   VIEWPORT_CFG,
