@@ -1406,9 +1406,7 @@ function updateFixed(dt) {
     if (S.feverStaggerTimer > 0) S.feverStaggerTimer = Math.max(0, S.feverStaggerTimer - dt);
 
     // 번개 게이지 100% READY 시 캐릭터 주변 간헐적 전기 스파크 파티클 (노랑/흰색/시안 PAL)
-    if (S.lightningGauge >= LIGHTNING_CFG.chargeMax && S.tickCount % 5 === 0) {
-      PixelFX.spark(S.player.x, S.player.y);
-    }
+    // (READY 스파크 파티클은 pixelfx electrified 아우라로 대체 — LightningDashFX.updateAura)
 
     if (S.feverTimer > 0) {
       S.crackedTimer = 0;
@@ -1992,7 +1990,9 @@ function render() {
       rect(ax - 4, ay - 26, 8, 20, PAL.flash);
     }
   });
+  LightningDashFX.drawAura(ox, oy, 'back');
   drawRaymanHero(ox + S.player.x, oy + S.player.y);
+  LightningDashFX.drawAura(ox, oy, 'front');
   // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);

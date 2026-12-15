@@ -2,10 +2,11 @@
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
 import { STAIR_H, STAIR_W } from './balance.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
-import { S, drawSpriteFrame } from './game.js';
+import { S, Sprites, drawSpriteFrame } from './game.js';
 import { createFrame, clearFrame, createFx, createAct, composite } from './vendor/pixelfx/core/index.js';
 import * as thunderclapFx from './vendor/pixelfx/fx/lightning/thunderclap.js';
 import * as lightningStrikeFx from './vendor/pixelfx/fx/lightning/lightning-strike.js';
+import * as electrifiedFx from './vendor/pixelfx/fx/lightning/electrified.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -580,6 +581,7 @@ const LightningDashFX = {
   },
   /** 고정 60Hz 로직 틱에서 호출 (PixelFX.update) */
   update() {
+    this.updateAura(S.state === 'PLAYING' && S.lightningGauge >= 100);
     const D = this.dash;
     if (D) {
       if (D.following && S.state === 'AUTO_MOVE') { D.anchor.x = S.player.x; D.anchor.y = S.player.y; D.dir = S.player.dir; }
@@ -606,6 +608,77 @@ const LightningDashFX = {
     if (D.act.frozen || t < 0.55) return { sheet: 'hero_kick', frame: 2 }; // 공격·정지 (CLAP)
     return { sheet: 'hero_jump', frame: 1 };                          // 연쇄 이동
   },
+  // ---- 번개 게이지 100% 충전 아우라: pixelfx fx/lightning/electrified + createAct (기존 사각 스파크 대체) ----
+  aura: null,      // { act, back, front, anchor, dir, joltWins }
+  auraMasks: null, // { r: actor, l: actor } 도사 대기 실루엣(논리 48px) 마스크
+  /** 도사 대기 프레임 알파로 실루엣 마스크 생성 (시트가 아직 없으면 null) */
+  buildAuraMasks() {
+    if (this.auraMasks) return this.auraMasks;
+    const e = Sprites.sheets.hero_idle || Sprites.sheets.hero;
+    if (!e || !e.loaded) return null;
+    const lw = Math.round(e.frameW / e.res), lh = Math.round(e.frameH / e.res);
+    const c = document.createElement('canvas'); c.width = lw; c.height = lh;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    g.drawImage(e.img, 0, 0, e.frameW, e.frameH, 0, 0, lw, lh);
+    const px = g.getImageData(0, 0, lw, lh).data;
+    const mk = (mirror) => {
+      const data = new Uint8Array(lw * lh), pixels = new Uint32Array(lw * lh);
+      for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+        const j = (y * lw + (mirror ? lw - 1 - x : x)) * 4;
+        if (px[j + 3] < 128) continue;
+        data[y * lw + x] = 1;
+        pixels[y * lw + x] = ((255 << 24) | (px[j + 2] << 16) | (px[j + 1] << 8) | px[j]) >>> 0; // pixelfx 색 형식(ABGR)
+      }
+      // 발끝(기준점) = 칸 아래 중앙, 도사 그림은 발끝 +2px 아래에 바닥선 (drawRaymanHero와 동일)
+      const ax = -Math.floor(lw / 2), ay = -lh + 2;
+      return { mask: { w: lw, h: lh, data }, pixels, x: ax, y: ay, w: lw, h: lh, k: 2, head: [0, ay], chest: [0, ay + Math.round(lh * 0.45)] };
+    };
+    this.auraMasks = { r: mk(false), l: mk(true) };
+    return this.auraMasks;
+  },
+  /** 로직 틱: 게이지 100% + 플레이 중이면 아우라를 켜고, 아니면 0.3초 페이드로 끔 */
+  updateAura(ready) {
+    const A = this.aura;
+    if (ready && !A) {
+      const masks = this.buildAuraMasks();
+      if (!masks) return;
+      const [w, h] = electrifiedFx.meta.size, [ox, oy] = electrifiedFx.meta.origin;
+      const dir = S.player.dir === -1 ? -1 : 1;
+      const act = createAct(electrifiedFx, { x: ox, y: oy, seed: 7, palette: PFX_VOLT(), sparks: PFX_SPARKS(), actor: dir === -1 ? masks.l : masks.r });
+      // act의 '공격(jolt)' 포즈 구간: 첫 포즈(TENSE)와 다른 snap 키 → 도사 몸 떨림 타이밍
+      const keys = electrifiedFx.act.poses, rest = keys[0][1], joltWins = [];
+      for (let i = 0; i < keys.length - 1; i++) if (keys[i][1] !== rest && keys[i + 1][0] > keys[i][0]) joltWins.push([keys[i][0], keys[i + 1][0]]);
+      const x = S.player.x, y = S.player.y;
+      this.aura = { act, back: makePfxLayer(w, h), front: makePfxLayer(w, h), anchor: { x, y, prevX: x, prevY: y }, ox, oy, dir, joltWins, fading: false };
+      return;
+    }
+    if (!A) return;
+    if (!ready && !A.fading) { A.fading = true; A.act.stop(); }
+    if (ready && A.fading) { this.aura = null; this.updateAura(true); return; }
+    A.anchor.x = S.player.x; A.anchor.y = S.player.y;
+    const dir = S.player.dir === -1 ? -1 : 1;
+    if (dir !== A.dir && this.auraMasks) { A.dir = dir; A.act.fx.options.actor = dir === -1 ? this.auraMasks.l : this.auraMasks.r; }
+    A.act.update(PFX_STEP);
+    if (A.act.done()) this.aura = null;
+  },
+  /** act 공격(jolt) 구간이면 도사를 1px 떨게 할 오프셋 */
+  auraJolt() {
+    const A = this.aura;
+    if (!A || A.fading) return 0;
+    const t = A.act.t % electrifiedFx.meta.duration;
+    for (const [a, b] of A.joltWins) if (t >= a && t < b) return (Math.floor(t * 30) & 1) ? 1 : -1;
+    return 0;
+  },
+  /** layer: 'back'(도사 뒤) · 'front'(도사 위) */
+  drawAura(ox, oy, layer) {
+    const A = this.aura;
+    if (!A) return;
+    const L = layer === 'back' ? A.back : A.front;
+    clearFrame(L.frame);
+    A.act.fx.draw(L.frame, layer);
+    blitPfxLayer(L, ox + A.anchor.x - A.ox, oy + A.anchor.y - A.oy, false);
+  },
+
   /** 낙뢰·벼락 위치의 점광원 (기존 PixelFX.bolts 광원 대체) */
   lights() {
     const out = [];
@@ -615,6 +688,7 @@ const LightningDashFX = {
   },
   interpObjects() {
     const out = [];
+    if (this.aura) out.push(this.aura.anchor);
     if (this.dash) out.push(this.dash.anchor);
     for (const k of this.strikes) out.push(k.anchor);
     return out;
@@ -634,7 +708,7 @@ const LightningDashFX = {
       blitPfxLayer(D.layer, ox + D.anchor.x - D.ox, oy + D.anchor.y - D.oy, false);
     }
   },
-  clear() { this.dash = null; this.strikes.length = 0; },
+  clear() { this.dash = null; this.strikes.length = 0; this.aura = null; },
 };
 
 
@@ -1029,7 +1103,7 @@ function drawRaymanHero(sx, sy, scale = 1) {
   }
   const d = S.player.dir;
   const sc = Math.max(0.5, Number(scale) || 1);
-  const cx = Math.round(sx + S.player.lungeX), cy = Math.round(sy);
+  const cx = Math.round(sx + S.player.lungeX + LightningDashFX.auraJolt()), cy = Math.round(sy); // 충전 아우라 jolt 때 1px 떨림
   const bob = Math.round(Math.sin(S.tickCount * 0.16) * 1.5);
   const isPunch = S.player.animState === 'PUNCH';
   const isKick = S.player.animState === 'KICK';
@@ -1129,20 +1203,7 @@ function drawRaymanHero(sx, sy, scale = 1) {
     rect(ffx - 5, ffy - 5, 10, 10, PAL.white);
   }
 
-  // 번개 게이지 100% READY 시 캐릭터 주변 픽셀 전기 스파크 표시 (시선을 아래로 내리지 않아도 인지 가능)
-  if (S.state === 'PLAYING' && S.lightningGauge >= 100) {
-    const phase = (S.tickCount >> 2) & 3;
-    const spPts = [
-      [-19, -34, PAL.goldHi], [17, -28, PAL.cyanMid],
-      [19, -10, PAL.white], [-18, -14, PAL.cyanMid],
-    ];
-    const [ax, ay, ac] = spPts[phase];
-    const [bx, by, bc] = spPts[(phase + 2) & 3];
-    rect(cx + ax, cy + ay + yOff, 4, 2, ac);
-    rect(cx + ax + 2, cy + ay + 2 + yOff, 2, 4, PAL.white);
-    rect(cx + bx, cy + by + yOff, 2, 4, bc);
-    rect(cx + bx - 2, cy + by + 2 + yOff, 4, 2, PAL.goldHi);
-  }
+  // 번개 게이지 100% READY 아우라는 LightningDashFX.drawAura(electrified)로 대체 (render에서 도사 앞뒤로 그림)
 }
 
 function getBakedProcEnemy(kind, hp, meltedByFever) {
