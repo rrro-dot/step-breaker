@@ -120,6 +120,30 @@ SHEET_SPECS: Dict[str, Dict[str, object]] = {
         "frameH": 224,
         "res": 4,       # 논리 56x56, 보스 아레나에서 scale 2로 그려 112x112 논리 = 224 디바이스 픽셀 1:1
     },
+    "boss_haetae.png": {
+        "key": "boss_haetae",
+        "cols": 1,      # 100F 철갑 해태
+        "rows": 1,
+        "frameW": 224,
+        "frameH": 224,
+        "res": 4,
+    },
+    "boss_gumiho.png": {
+        "key": "boss_gumiho",
+        "cols": 1,      # 200F 구미호
+        "rows": 1,
+        "frameW": 224,
+        "frameH": 224,
+        "res": 4,
+    },
+    "boss_golden_toad.png": {
+        "key": "boss_golden_toad",
+        "cols": 1,      # 400F 금두꺼비 요괴
+        "rows": 1,
+        "frameW": 224,
+        "frameH": 224,
+        "res": 4,
+    },
     "tiles_sheet.png": {
         "key": "tiles",
         "cols": 4,      # normal, gold, crumble, cracked
