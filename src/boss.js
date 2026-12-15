@@ -14,7 +14,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { Lighting, bakeProceduralSprite, drawLitSprite } from './lighting.js';
-import { LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
+import { BulletImpactFX, LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
 import { S, Sprites, clearPendingDir, drawFeverFrame, drawShieldShards, drawSpriteFrame, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
 
 function getBossLayout() {
@@ -465,6 +465,7 @@ function dealBossDamage(dmg, dx, label, col) {
   const bx = W / 2, by = L.bossY;
   PixelFX.impact(bx + dx * 24, by + 16);
   PixelFX.hitSpark(bx + dx * 24, by + 16, dmg >= 2.5);
+  BulletImpactFX.spawnScreen(bx + dx * 24, by + 16, dx, { cool: boss.type === 'haetae' || boss.type === 'gumiho' });
   if (boss.type === 'golden_toad') PixelFX.coinBurst(bx + dx * 20, by + 12, dx, dmg >= 2.5);
   Lighting.addFlash(bx + dx * 24, by + 10, 160, 1.95, (boss.type === 'golden_toad' || dmg >= 2.5) ? 'warm' : 'cool', 0.08, false);
   PixelFX.text(bx + (Math.random() - 0.5) * 60, by - 26, label, col, true);
@@ -537,6 +538,7 @@ function reflectBomb(bomb, judge, judgeMult) {
 
   PixelFX.crescentSlash(W / 2 + bomb.lane * 14, L.heroY - 32, bomb.lane, true);
   PixelFX.impact(bomb.x, bomb.y);
+  BulletImpactFX.spawnScreen(bomb.x, bomb.y, bomb.lane, { cool: effectiveGold });
   Lighting.addFlash(bomb.x, bomb.y, 135, 1.85, effectiveGold ? 'cool' : 'warm', 0.08, false);
 
   if (judge === 'PERFECT') {
@@ -1883,6 +1885,7 @@ function renderBossArena() {
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
   LightningDashFX.draw(ox, oy);
+  BulletImpactFX.drawScreen(ox, oy);
 
   // Boss HUD (Safe Area 상단 여백 + PC 480×360 컴팩트 바 대응)
   const ht = L.hudTop;
