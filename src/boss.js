@@ -909,7 +909,7 @@ function drawDokkaebiFireClubWarn(wx, by, isFlip) {
   rect(wx - 11, by - 54, 22, 62, PAL.woodDark);
   rect(wx - 6, by + 8, 12, 24, PAL.woodDark);
   rect(wx - 9, by - 50, 18, 54, f ? PAL.goldBright : PAL.goldMid);
-  ctx.font = "900 18px 'Galmuri11', monospace";
+  ctx.font = "18px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.ink;
   ctx.fillText(isFlip ? '⚡' : '!', wx, by - 14);
@@ -1040,7 +1040,7 @@ function drawSangunClawTelegraph(bx, by, dir, progress) {
     const tagBg = isFast ? PAL.blueMid : PAL.redMid;
     rect(cx - 26, cy - 36, 52, 15, PAL.ink);
     rect(cx - 24, cy - 34, 48, 11, tagBg);
-    ctx.font = "bold 9px 'Galmuri7', sans-serif";
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'center';
     ctx.fillStyle = PAL.goldBright;
     ctx.fillText(tagText, cx, cy - 25);
@@ -1126,7 +1126,7 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
     rect(zx + zw - 10, py + ph - 2, 8, 2, PAL.goldBright);
 
     // 하단 방향 키 표시 (바닥 금색 라인 아래 깔끔하게 배치)
-    ctx.font = "bold 12px 'Galmuri11', monospace";
+    ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'center';
     ctx.fillStyle = inZone ? PAL.greenBright : PAL.hanji;
     ctx.fillText(lane === -1 ? '◀' : '▶', lx, Math.max(L.floorY + 18 + oy, zy + zh + 16));
@@ -1222,7 +1222,7 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
       : '🐉 타겟 존에 맞춰 ◀ / ▶ 여의주 불구슬 킥백!';
   rect(20, L.bannerY, W - 40, 24, PAL.ink);
   rect(22, L.bannerY + 2, W - 44, 20, barBg);
-  ctx.font = "bold 11px 'Galmuri11', sans-serif";
+  ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = barFg;
   ctx.fillText(barText, W / 2, L.bannerY + 16);
@@ -1348,7 +1348,7 @@ function renderBossArena() {
       const wx = bx + boss.guardWarnSide * 78;
       drawDokkaebiFireClubWarn(wx, by, false);
       rect(24, L.bannerY + 2, W - 48, 24, PAL.redBright);
-      ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
+      ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
       ctx.fillText(boss.guardWarnSide === -1 ? '⚠ 왼쪽 불방망이 예고!' : '⚠ 오른쪽 불방망이 예고!', W / 2, L.bannerY + 18);
     }
 
@@ -1362,7 +1362,7 @@ function renderBossArena() {
         const flipX = bx - boss.guardSide * 78;
         drawDokkaebiFireClubWarn(flipX, by, true);
         rect(20, L.bannerY + 2, W - 40, 24, PAL.redMid);
-        ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+        ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
         ctx.fillText('🔥 불방망이 기습 반대 전환 예고!', W / 2, L.bannerY + 18);
       } else {
         // 열린 약점 방향 1.2x 하이라이트
@@ -1370,11 +1370,11 @@ function renderBossArena() {
         const pulseCol = S.tickCount % 8 < 4 ? PAL.greenBright : PAL.goldBright;
         rect(openX - 24, by - 26, 48, 22, PAL.ink);
         rect(openX - 22, by - 24, 44, 18, pulseCol);
-        ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
+        ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
         ctx.fillText(boss.guardSide === -1 ? '약점 ▶' : '◀ 약점', openX, by - 11);
 
         rect(20, L.bannerY + 2, W - 40, 24, PAL.goldMid);
-        ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
+        ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
         ctx.fillText(
           boss.guardSide === -1 ? '🔥 왼쪽 불방망이! ▶ 오른쪽 약점(1.2x)!' : '🔥 오른쪽 불방망이! ◀ 왼쪽 약점(1.2x)!',
           W / 2, L.bannerY + 18
@@ -1428,7 +1428,7 @@ function renderBossArena() {
       const bannerBg = boss.strikeTempo === 'fast' ? PAL.blueMid : PAL.redMid;
       rect(20, L.bannerY + 2, W - 40, 24, PAL.ink);
       rect(22, L.bannerY + 4, W - 44, 20, bannerBg);
-      ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
+      ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
       ctx.fillText(
         boss.attackDir === -1 ? `${tempoPrefix}◀ 왼쪽 발톱 패링! (남은 ${rem}회)` : `${tempoPrefix}▶ 오른쪽 발톱 패링! (남은 ${rem}회)`,
         W / 2, L.bannerY + 18
@@ -1437,13 +1437,13 @@ function renderBossArena() {
       drawSangunDizzyStars(bx, by);
       rect(20, L.bannerY + 2, W - 40, 24, PAL.ink);
       rect(22, L.bannerY + 4, W - 44, 20, PAL.goldMid);
-      ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
+      ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
       ctx.fillText(`💫 산군 그로기 ${boss.groggyTimer.toFixed(1)}s · 양쪽 광속 연타!`, W / 2, L.bannerY + 18);
     } else {
       const rem = Math.max(1, 3 - boss.parryCount);
       rect(24, L.bannerY + 2, W - 48, 24, PAL.ink);
       rect(26, L.bannerY + 4, W - 52, 20, PAL.stoneDark);
-      ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+      ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
       ctx.fillText(`🐯 호랑이 발톱 대기 · 그로기까지 패링 ${rem}회`, W / 2, L.bannerY + 18);
     }
   }
@@ -1455,7 +1455,7 @@ function renderBossArena() {
     const stunY = L.heroY - Math.round(52 * L.heroScale) + oy;
     rect(sx - 26, stunY, 52, 14, PAL.ink);
     rect(sx - 24, stunY + 2, 48, 10, PAL.redMid);
-    ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
     ctx.fillText('STUN!', sx, stunY + 10);
   }
   drawShieldShards(ox, oy);
@@ -1467,7 +1467,7 @@ function renderBossArena() {
   const pc = L.isPC;
   if (ht > 0) rect(0, 0, W, ht, PAL.ink);
   rect(0, ht, W, L.hudH, PAL.ink); rect(0, ht + L.hudH, W, 2, PAL.redMid);
-  ctx.font = pc ? "bold 10px 'Galmuri11', monospace" : "bold 11px 'Galmuri11', monospace";
+  ctx.font = pc ? "10px 'SBEmoji12', 'DazelDS15', monospace" : "11px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'left'; ctx.fillStyle = PAL.goldBright;
   ctx.fillText(`👹 ${boss.name}`, 12, ht + (pc ? 13 : 16));
   ctx.textAlign = 'right'; ctx.fillText(`HP ${Math.ceil(boss.hp)}/${boss.maxHp}`, W - 12, ht + (pc ? 13 : 16));
@@ -1497,7 +1497,7 @@ function renderBossArena() {
     const ky = H - 18;
     rect(8, ky, 134, 13, PAL.ink);
     rect(9, ky + 1, 132, 11, PAL.night);
-    ctx.font = "bold 8px 'Galmuri7', monospace";
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'left';
     ctx.fillStyle = PAL.stoneLight;
     ctx.fillText('◀/▶ · A/D  ATTACK / PARRY', 13, ky + 9);
@@ -1519,21 +1519,21 @@ function renderBossArena() {
     rect(0, bandY + bandH - 7, W, 3, blink ? PAL.flash : PAL.goldBright);
 
     // 굵은 WARNING!! + 보스 이름 픽셀 컷인
-    ctx.font = pc ? "900 18px 'Galmuri11', monospace" : "900 22px 'Galmuri11', monospace";
+    ctx.font = pc ? "18px 'SBEmoji12', 'DazelDS15', monospace" : "22px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'center';
     ctx.fillStyle = PAL.ink;
     ctx.fillText('⚠ WARNING!!', W / 2 + 2, bandY + (pc ? 32 : 42));
     ctx.fillStyle = blink ? PAL.flash : PAL.goldBright;
     ctx.fillText('⚠ WARNING!!', W / 2, bandY + (pc ? 30 : 40));
 
-    ctx.font = pc ? "bold 13px 'Galmuri11', sans-serif" : "bold 15px 'Galmuri11', sans-serif";
+    ctx.font = pc ? "13px 'SBEmoji12', 'DazelDS15', monospace" : "15px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.fillStyle = PAL.ink;
     ctx.fillText(boss.name, W / 2 + 1, bandY + (pc ? 55 : 71));
     ctx.fillStyle = PAL.goldBright;
     ctx.fillText(boss.name, W / 2, bandY + (pc ? 54 : 70));
 
     if (boss.introSub) {
-      ctx.font = pc ? "bold 10px 'Galmuri11', sans-serif" : "bold 11px 'Galmuri11', sans-serif";
+      ctx.font = pc ? "10px 'SBEmoji12', 'DazelDS15', monospace" : "11px 'SBEmoji12', 'DazelDS15', monospace";
       ctx.fillStyle = PAL.flash;
       ctx.fillText(boss.introSub, W / 2, bandY + (pc ? 75 : 95));
     }
