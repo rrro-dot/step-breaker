@@ -150,6 +150,10 @@ const PixelFX = {
       x, y: y - 12, vx: dir * 5.2, vy: -4.8, rot: 0, kind, life: 34,
     });
   },
+  // 사망 소품 비행 (hero_props 시트: 0 갓 옆 · 1 갓 뒤집힘 · 2 운동화 · 3 부적). 시트가 없으면 그리지 않음
+  flyProp(x, y, dir, propIdx, vx = 3.2, vy = -7.2, life = 70) {
+    this.projectiles.push({ x, y, vx: dir * vx, vy, rot: 0, kind: 'prop', propIdx, life });
+  },
   flyShoe(x, y, dir, steel = false) {
     this.projectiles.push({
       x, y: y - 6, vx: dir * 3.8, vy: -6.4, rot: 0, kind: 'shoe', steel, life: 58,
@@ -365,6 +369,12 @@ const PixelFX = {
         const h = pr.rot % 2 === 0 ? 6 : 8;
         rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
         rect(px - w / 2, py - h / 2, w, h, pr.col || PAL.woodDark);
+      } else if (pr.kind === 'prop') {
+        // 0·1 갓은 회전 단계마다 옆모습/뒤집힘 교대, 운동화·부적은 좌우·상하 뒤집기로 회전 표현
+        const idx = pr.propIdx <= 1 ? (pr.rot % 2) : pr.propIdx;
+        drawSpriteFrame('hero_props', idx, px, py + 16, { flipX: pr.rot === 1 || pr.rot === 2, flipY: pr.propIdx > 1 && (pr.rot === 2 || pr.rot === 3) });
+      } else if (pr.kind === 'shoe' && !pr.steel && drawSpriteFrame('hero_props', 2, px, py + 16, { flipX: pr.rot === 1 || pr.rot === 2, flipY: pr.rot === 2 || pr.rot === 3 })) {
+        // 운동화 스프라이트 (강철 부츠 빌드는 아래 시안 도형 유지)
       } else if (pr.kind === 'shoe') {
         const horiz = pr.rot % 2 === 0;
         const w = horiz ? 12 : 7;
@@ -460,29 +470,33 @@ function drawDyingRaymanHero(sx, sy) {
   const headCol = flash ? PAL.trapMid : PAL.flameHi;
   const shoeCol = S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid;
 
-  // 스프라이트 시트(hero 슬롯 5: DYING)가 로드된 경우 우선 렌더링 (없으면 프로시저럴 폴백)
+  // 모션 시트 hero_dying (0 놀람 · 1·2 허우적 · 3 엎어짐) 우선, 없으면 6포즈 시트 슬롯 5, 그것도 없으면 프로시저럴
+  const flailFrame = 1 + ((S.tickCount >> 2) & 1);
   if (dy.kind === 'fall' && dy.phase === 'hang') {
     const flail = (S.tickCount >> 1) & 1;
     const jitterX = (S.tickCount & 1) ? 1 : -1;
-    if (drawSpriteFrame('hero', 5, cx + jitterX, cy + 2, { flipX: !!flail })) {
+    if (drawSpriteFrame('hero_dying', 0, cx + jitterX, cy + 2, { flipX: dy.dir === -1 })
+      || drawSpriteFrame('hero', 5, cx + jitterX, cy + 2, { flipX: !!flail })) {
       drawDyingSpeechBubble(cx, cy);
       return;
     }
   } else if (dy.kind === 'knockback' && dy.landed) {
     const dir = dy.dir || -1;
     const squashed = dy.squashTimer > 0;
-    const drew = drawSpriteFrame('hero', 5, cx, cy + 2, {
-      flipX: dir === -1,
-      w: squashed ? 44 : 38,
-      h: squashed ? 18 : 24,
-    });
+    const drew = drawSpriteFrame('hero_dying', 3, cx, cy + 2, { flipX: dir === -1, h: squashed ? 40 : undefined })
+      || drawSpriteFrame('hero', 5, cx, cy + 2, {
+        flipX: dir === -1,
+        w: squashed ? 44 : 38,
+        h: squashed ? 18 : 24,
+      });
     if (drew) {
       drawDizzyStars(cx + dir * 10, cy - (squashed ? 22 : 28));
       return;
     }
   } else {
     const rot = dy.rot & 3;
-    if (drawSpriteFrame('hero', 5, cx, cy + 2, { flipX: rot === 1 || rot === 2, flipY: rot === 2 || rot === 3 })) {
+    const flips = { flipX: rot === 1 || rot === 2, flipY: rot === 2 || rot === 3 };
+    if (drawSpriteFrame('hero_dying', flailFrame, cx, cy + 2, flips) || drawSpriteFrame('hero', 5, cx, cy + 2, flips)) {
       return;
     }
   }
@@ -605,8 +619,32 @@ function drawDyingRaymanHero(sx, sy) {
   drawBox(15, -7, 9, 9, PAL.void, PAL.white);
 }
 
+// ---------------------------------------------------------------------
+// 주인공 모션 시트 프레임 선택 (hero_idle 4 · hero_jump 3 · hero_punch 4 · hero_kick 4 · hero_hit 2)
+// 동작 타이머(animTimer)가 처음 설정된 값을 기억해 진행률(0→1)로 프레임을 고름. 시트가 없으면 null.
+// ---------------------------------------------------------------------
+const HERO_IDLE_SEQ = [0, 1, 0, 1, 0, 1, 2, 3]; // 숨쉬기 3회 후 부적 스파크 1회
+const HERO_IDLE_TICKS = 9;                      // 프레임당 9틱 (60Hz 기준 약 0.15초)
+
+function heroMotionFrame() {
+  const pl = S.player;
+  if (pl.hitFlash > 0) return { sheet: 'hero_hit', frame: (S.tickCount >> 2) & 1 };
+  const st = pl.animState;
+  if (st === 'JUMP' || st === 'PUNCH' || st === 'KICK') {
+    if (pl._animSeen !== st || pl.animTimer > (pl._animMax || 0)) { pl._animSeen = st; pl._animMax = Math.max(1, pl.animTimer); }
+    const p = 1 - pl.animTimer / pl._animMax; // 0: 막 시작 → 1: 끝
+    if (st === 'JUMP') return { sheet: 'hero_jump', frame: p < 0.34 ? 0 : p < 0.67 ? 1 : 2 };
+    // 펀치·킥: 준비(짧게) → 타격 → 마무리 → 복귀
+    const f = p < 0.18 ? 0 : p < 0.55 ? 1 : p < 0.82 ? 2 : 3;
+    return { sheet: st === 'PUNCH' ? 'hero_punch' : 'hero_kick', frame: f };
+  }
+  pl._animSeen = st;
+  return { sheet: 'hero_idle', frame: HERO_IDLE_SEQ[Math.floor(S.tickCount / HERO_IDLE_TICKS) % HERO_IDLE_SEQ.length] };
+}
+
 function drawRaymanHero(sx, sy) {
-  if (S.state === 'DYING') {
+  // 게임오버 화면에서도 사망 마지막 자세 유지 (갓이 날아간 뒤 다시 서 있는 모습으로 돌아가지 않게)
+  if (S.state === 'DYING' || (S.state === 'GAMEOVER' && S.dying)) {
     drawDyingRaymanHero(sx, sy);
     return;
   }
@@ -616,7 +654,10 @@ function drawRaymanHero(sx, sy) {
   const isPunch = S.player.animState === 'PUNCH';
   const isKick = S.player.animState === 'KICK';
   const isJump = S.player.animState === 'JUMP';
-  const yOff = isJump ? -7 : isKick ? -4 : bob;
+  const motion = heroMotionFrame();
+  const hasMotion = !!motion;
+  // 모션 시트는 발끝이 칸 바닥선에 맞춰져 있어 킥 들썩임·대기 흔들림을 그림 자체가 표현 (점프만 띄움)
+  const yOff = isJump ? -7 : hasMotion ? 0 : isKick ? -4 : bob;
 
   if (S.feverTimer > 0) {
     rect(cx - 18, cy - 38 + yOff, 36, 38, PAL.flameMid);
@@ -625,7 +666,8 @@ function drawRaymanHero(sx, sy) {
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
   const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
-  let drewSprite = drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
+  let drewSprite = (hasMotion && drawSpriteFrame(motion.sheet, motion.frame, cx, cy + yOff + 2, { flipX: d === -1 }))
+    || drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
 
   // 외부 시트 미로드 시에도 노말 맵 실시간 픽셀 광원 적용 (프로시저럴 레이맨 히어로 1회 베이킹 캐시)
   if (!drewSprite) {
