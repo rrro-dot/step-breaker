@@ -81,7 +81,9 @@ function pickPatternChunk(floor) {
 // =====================================================================
 // 5. BALANCE & ROGUELIKE SKILLS
 // =====================================================================
-const balance = { D0: 18.0, base: 1.0026, R0: 4.2, Rmax: 9.0 };
+// 소모 = D0 × base^층 (0~softFloor층) → 이후 증가율을 lateBase로 낮춤 (완전 상한이면 초당 7.3계단 이상은 끝없이 버텨서 기록 경쟁이 깨짐)
+// 기준 예상 도달층(회복 아이템 제외): 초당 7계단 ≈620F · 8 ≈880F · 9 ≈1110F · 10 ≈1320F
+const balance = { D0: 18.0, base: 1.0026, R0: 4.2, Rmax: 9.0, softFloor: 500, lateBase: 1.0005 };
 
 const SKILL_POOL = [
   { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `게이지 100% 수동 발동 거리 ${4 + (lv + 1) * 2}칸 + 충전 가속 + 보스전 낙뢰` },
@@ -93,7 +95,11 @@ const SKILL_POOL = [
 
 function getDrainPerSec() {
   const riskMult = S.forkRiskFloors > 0 ? 1.35 : 1.0;
-  return balance.D0 * Math.pow(balance.base, S.floor) * riskMult;
+  const f = S.floor, sf = balance.softFloor;
+  const curve = f <= sf
+    ? Math.pow(balance.base, f)
+    : Math.pow(balance.base, sf) * Math.pow(balance.lateBase, f - sf);
+  return balance.D0 * curve * riskMult;
 }
 function getRecoveryPerStep() {
   const speedMult = S.selectedTrait === 'speed' ? 1.2 : 1.0;

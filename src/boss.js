@@ -143,21 +143,21 @@ function startBossStage(bossType, loopOverride = null) {
   boss.type = bossType;
   boss.loop = bossLoop;
   if (isGiant) {
-    boss.name = bossLoop >= 1 ? '도깨비 대왕 [2바퀴]' : '도깨비 대왕 DOKKAEBI KING';
+    boss.name = bossLoop >= 1 ? `도깨비 대왕 [${bossLoop + 1}바퀴]` : '도깨비 대왕 DOKKAEBI KING';
     boss.introSub = bossLoop >= 1
       ? '불방망이 고속 전환 주의 · 열린 약점 난타!'
       : '불방망이 방어 회피 · 열린 약점 난타!';
     boss.maxHp = 28 + (tier - 1) * 10;
     boss.maxTime = 11.0;
   } else if (isBomb) {
-    boss.name = bossLoop >= 1 ? '폭주 이무기 [2바퀴]' : '이무기 IMUGI';
+    boss.name = bossLoop >= 1 ? `폭주 이무기 [${bossLoop + 1}바퀴]` : '이무기 IMUGI';
     boss.introSub = bossLoop >= 1
       ? '개전 즉시 분노! 고속 여의주 불구슬 킥백!'
       : '타겟 존 ◀ / ▶ 여의주 불구슬 킥백 반사!';
     boss.maxHp = BOMB_LORD_CFG.baseHp + (tier - 1) * BOMB_LORD_CFG.hpPerTier;
     boss.maxTime = BOMB_LORD_CFG.maxTime;
   } else {
-    boss.name = bossLoop >= 1 ? '산군 호랑이 [2바퀴]' : '산군 호랑이 SANGUN TIGER';
+    boss.name = bossLoop >= 1 ? `산군 호랑이 [${bossLoop + 1}바퀴]` : '산군 호랑이 SANGUN TIGER';
     boss.introSub = bossLoop >= 1
       ? '기습·엇박 발톱 3회 패링 → 그로기 극딜!'
       : '호랑이 발톱 3회 패링 → 그로기 극딜!';
