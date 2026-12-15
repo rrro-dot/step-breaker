@@ -96,13 +96,10 @@ const ctx = canvas.getContext('2d', { alpha: false });
 ctx.setTransform(RES, 0, 0, RES, 0, 0); // 기본 변환 — 다른 코드에서 setTransform/resetTransform 금지 (save/restore만 사용)
 ctx.imageSmoothingEnabled = false;
 
-function detectViewportMode(winW, winH, hasFinePointer = false) {
+function detectViewportMode(winW, winH) {
   if (!winW || !winH) return 'mobile';
-  // 세로 바형 화면(폭 <= 820 & 세로 >= 가로)은 데스크톱 DevTools 포함 항상 모바일 모드
-  if (winW <= 820 && winH >= winW) return 'mobile';
-  // 가로 화면(>= 720 & landscape) 또는 데스크톱 포인터 환경(폭 > 820) → PC 480×360 모드
-  if ((winW >= 720 && winW > winH) || (hasFinePointer && winW > 820)) return 'pc';
-  return 'mobile';
+  // 가로 화면(innerWidth > innerHeight) → PC 480×360(4:3), 세로 화면(innerHeight >= innerWidth) → 모바일/태블릿 360×Adaptive H
+  return winW > winH ? 'pc' : 'mobile';
 }
 
 function computePCDisplaySize(availW, availH) {
@@ -125,6 +122,12 @@ function computeAdaptiveHeight(vw, vh) {
   const raw = MOBILE_W * (vh / vw);
   const even = Math.round(raw / 2) * 2;
   return Math.max(MIN_H, Math.min(MAX_H, even));
+}
+
+function resetRenderTransform() {
+  // 매 프레임 변환 행렬 누적·DPR 이중 스케일·단위행렬 리셋 방지 (단일 진실 공급원 RES 유지)
+  ctx.setTransform(RES, 0, 0, RES, 0, 0);
+  ctx.imageSmoothingEnabled = false;
 }
 
 function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'mobile') {
@@ -168,8 +171,7 @@ function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'm
   const targetH = H * RES;
   if (canvas.width !== targetW) canvas.width = targetW;
   if (canvas.height !== targetH) canvas.height = targetH;
-  ctx.setTransform(RES, 0, 0, RES, 0, 0); // 버퍼 리사이즈 시 2배 기본 변환 재적용
-  ctx.imageSmoothingEnabled = false;
+  resetRenderTransform();
   return { mode: VIEW.mode, isPC, w: W, h: H, hudTop: nextHudTop, safeBottom: nextSafeBottom, intScale, cssW, cssH };
 }
 
@@ -199,5 +201,6 @@ export {
   ctx,
   detectViewportMode,
   rect,
+  resetRenderTransform,
   resizeLogicalCanvas,
 };

@@ -429,17 +429,21 @@ function drawBackground() {
   rect(moonX, moonY, moonS, moonS, isClouds ? PAL.goldMid : PAL.bgLight);
   rect(moonX + Math.round(moonS * 0.22), moonY + Math.round(moonS * 0.22), Math.round(moonS * 0.56), Math.round(moonS * 0.56), isClouds ? PAL.goldHi : PAL.stairMid);
 
-  // Far & Mid Parallax
-  const farH = isPC ? 104 : 170;
-  const midH = isPC ? 62 : 100;
-  const farX = Math.floor(-S.cam.x * 0.12);
-  for (let i = -2; i < 8; i++) {
-    const bx = ((i * 110 + farX) % (W + 220)) - 80;
+  // Far & Mid Parallax (양수 모듈로 + 동적 W 기준 타일 수 계산 → 우측/하단 빈틈 0px)
+  const farH = isPC ? 104 : Math.round(H * 0.24);
+  const midH = isPC ? 62 : Math.round(H * 0.14);
+  const farStep = 110;
+  const farSpan = Math.ceil((W + farStep * 2) / farStep) * farStep;
+  const farOffset = ((Math.floor(-S.cam.x * 0.12) % farSpan) + farSpan) % farSpan;
+  for (let x = 0; x < farSpan; x += farStep) {
+    const bx = ((x + farOffset) % farSpan) - farStep;
     rect(bx, H - farH, 84, farH, isClouds ? PAL.goldBot : PAL.bgMid);
   }
-  const midX = Math.floor(-S.cam.x * 0.28);
-  for (let i = -2; i < 9; i++) {
-    const bx = ((i * 84 + midX) % (W + 168)) - 60;
+  const midStep = 84;
+  const midSpan = Math.ceil((W + midStep * 2) / midStep) * midStep;
+  const midOffset = ((Math.floor(-S.cam.x * 0.28) % midSpan) + midSpan) % midSpan;
+  for (let x = 0; x < midSpan; x += midStep) {
+    const bx = ((x + midOffset) % midSpan) - midStep;
     rect(bx, H - midH, 56, midH, isClouds ? PAL.flameMid : PAL.bgLight);
   }
 }

@@ -199,7 +199,7 @@ const VIEWPORT_CFG = {
   minHeight: 640,          // 모바일 16:9 하한
   maxHeight: 820,          // 모바일 20.5:9 상한
   defaultHeight: 780,      // 모바일 19.5:9 대표 기준 (360×780)
-  playerBottomRatio: 0.33, // 모바일: 화면 하단에서 33% 지점 고정 (상단 기준 67%)
+  playerBottomRatio: 0.28, // 모바일: Flex 하단 버튼 분리 기준 캔버스 하단 28% 지점 고정 (상단 시야 72%)
   mobileStepY: 24,         // 모바일 계단 수직 간격
 };
 

@@ -1,5 +1,5 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
-import { H, PAL, VIEW, W, ctx, detectViewportMode, rect, resizeLogicalCanvas } from './palette.js';
+import { H, PAL, VIEW, W, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -46,9 +46,12 @@ import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossI
 // ---------------------------------------------------------------------
 export const S = {};
 
+const workspaceEl = document.getElementById('workspace');
 const cabinetEl = document.getElementById('cabinet');
 const viewportWrap = document.getElementById('viewportWrap');
+const controlsRow = document.getElementById('controlsRow');
 const topBar = document.getElementById('topBar');
+const btnDevMenu = document.getElementById('btnDevMenu');
 const safeAreaProbe = document.getElementById('safeAreaProbe');
 const startOverlay = document.getElementById('startOverlay');
 const shopOverlay = document.getElementById('shopOverlay');
@@ -1450,11 +1453,13 @@ function drawFeverBackdrop() {
   // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)
   const isPC = VIEW.isPC;
   rect(0, 0, W, H, PAL.void);
-  rect(0, H - (isPC ? 150 : 240), W, isPC ? 90 : 140, PAL.trapBot);
-  const farH = isPC ? 96 : 150;
-  const farX = Math.floor(-S.cam.x * 0.14);
-  for (let i = -2; i < 8; i++) {
-    const bx = ((i * 108 + farX) % (W + 216)) - 76;
+  rect(0, H - (isPC ? 150 : Math.round(H * 0.34)), W, isPC ? 90 : Math.round(H * 0.20), PAL.trapBot);
+  const farH = isPC ? 96 : Math.round(H * 0.22);
+  const farStep = 108;
+  const farSpan = Math.ceil((W + farStep * 2) / farStep) * farStep;
+  const farOffset = ((Math.floor(-S.cam.x * 0.14) % farSpan) + farSpan) % farSpan;
+  for (let x = 0; x < farSpan; x += farStep) {
+    const bx = ((x + farOffset) % farSpan) - farStep;
     rect(bx, H - farH, 72, farH, PAL.woodDark);
   }
   const lineCols = [PAL.flameMid, PAL.goldMid, PAL.trapMid];
@@ -1863,6 +1868,7 @@ function drawPCKeyGuide() {
 }
 
 function render() {
+  resetRenderTransform();
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
@@ -2175,6 +2181,14 @@ if (btnVib) {
 if (btnLight) {
   btnLight.addEventListener('click', () => { toggleLighting(); });
 }
+if (btnDevMenu && topBar) {
+  btnDevMenu.addEventListener('click', () => {
+    const open = topBar.classList.toggle('expanded');
+    btnDevMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btnDevMenu.classList.toggle('active', open);
+    syncViewport();
+  });
+}
 btnTogglePanel.addEventListener('click', () => balancePanel.classList.toggle('collapsed'));
 
 const slD0 = document.getElementById('slD0'), slBase = document.getElementById('slBase'),
@@ -2254,7 +2268,7 @@ function loop(ts) {
 }
 
 // ---------------------------------------------------------------------
-// PC(480×360 4:3 정수 스케일) / 모바일(360×Adaptive H 640~820 + Safe Area) 자동 전환 동기화
+// 가로(PC 480×360 4:3 정수 배율) / 세로(모바일·태블릿 Flex Column 360×Adaptive H) 자동 전환 동기화
 // ---------------------------------------------------------------------
 let _panelAutoCollapsed = false;
 
@@ -2270,22 +2284,13 @@ function readSafeAreaInsets() {
   return { top, bottom };
 }
 
-function hasFinePointerEnv() {
-  try {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  } catch (e) {
-    return false;
-  }
-}
-
 function syncViewport() {
   const prevW = W;
   const prevH = H;
   const prevIsPC = VIEW.isPC;
   const winW = (typeof window !== 'undefined' && window.innerWidth) || 360;
-  const winH = (typeof window !== 'undefined' && window.innerHeight) || 780;
-  const mode = detectViewportMode(winW, winH, hasFinePointerEnv());
+  const winH = (typeof window !== 'undefined' && window.innerHeight) || 800;
+  const mode = detectViewportMode(winW, winH);
   const isPC = mode === 'pc';
 
   try {
@@ -2295,7 +2300,7 @@ function syncViewport() {
     }
   } catch (e) {}
 
-  // 최초 로드 시 밸런스 패널을 접어 PC 1440×1080 정수 스케일 및 모바일 풀스크린 시야를 가리지 않음
+  // 최초 로드 시 밸런스 패널을 접어 게임 화면 시야를 가리지 않음
   if (!_panelAutoCollapsed && balancePanel) {
     balancePanel.classList.add('collapsed');
     _panelAutoCollapsed = true;
@@ -2303,7 +2308,7 @@ function syncViewport() {
 
   let res;
   if (isPC) {
-    // PC(480×360): 창 전체(winW × winH) 기준 최대 정수 배율(Math.floor) 우선 적용
+    // 가로 화면(innerWidth > innerHeight): 480×360 (4:3) 정수 배율 우선 중앙 정렬
     res = resizeLogicalCanvas(winW, winH, 0, 0, 'pc');
     if (cabinetEl && cabinetEl.style) {
       const nextW = `${res.cssW}px`;
@@ -2312,13 +2317,41 @@ function syncViewport() {
       if (cabinetEl.style.height !== nextH) cabinetEl.style.height = nextH;
     }
   } else {
-    // 모바일(360×Adaptive H): 풀스크린(100dvw × 100dvh) + Safe Area 적용
+    // 세로 화면(innerHeight >= innerWidth): Flex Column으로 상단 툴바·하단 조작부를 캔버스 밖으로 완전 분리
+    // 1) 세로 태블릿(예: 800×1000)처럼 캔버스 영역 종횡비가 360:640보다 넓으면 캐비닛 폭을 9:16에 맞춰 비율 왜곡·내부 여백 0px 유지
+    let availW = winW;
+    let availH = winH;
+    let ctrlH = 0;
+    try {
+      if (workspaceEl && typeof workspaceEl.getBoundingClientRect === 'function') {
+        const wr = workspaceEl.getBoundingClientRect();
+        if (wr && wr.width > 10 && wr.height > 10) {
+          availW = wr.width;
+          availH = wr.height;
+        }
+      }
+      if (controlsRow && typeof controlsRow.getBoundingClientRect === 'function') {
+        const cr = controlsRow.getBoundingClientRect();
+        if (cr && cr.height > 0) ctrlH = cr.height;
+      }
+    } catch (e) {}
+
+    const estCanvasH = Math.max(200, availH - ctrlH);
+    const maxPortraitW = Math.floor(estCanvasH * (VIEWPORT_CFG.logicalWidth / VIEWPORT_CFG.minHeight));
     if (cabinetEl && cabinetEl.style) {
-      if (cabinetEl.style.width) cabinetEl.style.width = '';
-      if (cabinetEl.style.height) cabinetEl.style.height = '';
+      if (availW > maxPortraitW + 1) {
+        const nextW = `${maxPortraitW}px`;
+        if (cabinetEl.style.width !== nextW) cabinetEl.style.width = nextW;
+        if (cabinetEl.style.height !== '100%') cabinetEl.style.height = '100%';
+      } else {
+        if (cabinetEl.style.width) cabinetEl.style.width = '';
+        if (cabinetEl.style.height) cabinetEl.style.height = '';
+      }
     }
-    let vw = winW;
-    let vh = winH;
+
+    // 2) 실제 캔버스 표시 영역(viewportWrap)의 종횡비(rect.height / rect.width)에 맞춰 H = 360 × (vh / vw) (640~820 클램프)
+    let vw = Math.min(availW, maxPortraitW);
+    let vh = estCanvasH;
     try {
       if (viewportWrap && typeof viewportWrap.getBoundingClientRect === 'function') {
         const r = viewportWrap.getBoundingClientRect();
@@ -2330,18 +2363,11 @@ function syncViewport() {
     } catch (e) {}
 
     const safe = readSafeAreaInsets();
-    let hudTopCss = safe.top;
-    try {
-      if (topBar && typeof topBar.getBoundingClientRect === 'function') {
-        const tr = topBar.getBoundingClientRect();
-        if (tr && tr.bottom > hudTopCss) hudTopCss = tr.bottom;
-      }
-    } catch (e) {}
-
-    res = resizeLogicalCanvas(vw, vh, hudTopCss, safe.bottom, 'mobile');
+    // Flex Column 상단 툴바와 Safe Area padding-top이 .app-shell에서 분리되므로 캔버스 내부 hudTop = 0
+    res = resizeLogicalCanvas(vw, vh, 0, safe.bottom, 'mobile');
   }
 
-  // PC↔모바일 전환 시 기존 생성된 계단의 수직 간격(STEP_Y)도 함께 보정
+  // 가로↔세로 전환 시 기존 생성된 계단의 수직 간격(STEP_Y)도 함께 보정
   if (prevIsPC !== res.isPC && S.stairs && S.stairs.length > 0) {
     const sy = getActiveStepY();
     for (let i = 0; i < S.stairs.length; i++) S.stairs[i].y = -i * sy;
@@ -2356,8 +2382,12 @@ function syncViewport() {
 }
 
 try {
+  const scheduleSync = () => {
+    syncViewport();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncViewport());
+  };
   window.addEventListener('resize', () => { syncViewport(); });
-  window.addEventListener('orientationchange', () => { syncViewport(); });
+  window.addEventListener('orientationchange', scheduleSync);
   if (typeof window !== 'undefined' && window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
     window.visualViewport.addEventListener('resize', () => { syncViewport(); });
   }
