@@ -1899,11 +1899,18 @@ function render() {
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
-  if (S.feverTimer > 0) drawFeverBackdrop();
-  else drawBackground();
-
+  VIEW.zoom = VIEW.isPC ? VIEWPORT_CFG.worldZoomPC : VIEWPORT_CFG.worldZoomMobile;
   // PC(480×360): 상단 74% 지점(하단 ~26%) 고정 · 모바일(360×H): 하단 33% 지점(상단 67%) 고정
   const anchorY = VIEW.isPC ? VIEWPORT_CFG.pcPlayerAnchorY : (1 - VIEWPORT_CFG.playerBottomRatio);
+  VIEW.anchorY = anchorY;
+  if (S.feverTimer > 0) drawFeverBackdrop();
+  else drawBackground();
+  // 월드 줌: 플레이어 기준점(화면 가로 중앙 · anchorY)을 고정점으로 확대 — save/translate/scale/restore만 사용
+  const zoomAx = W / 2, zoomAy = Math.round(H * anchorY);
+  ctx.save();
+  ctx.translate(zoomAx, zoomAy);
+  ctx.scale(VIEW.zoom, VIEW.zoom);
+  ctx.translate(-zoomAx, -zoomAy);
   const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(H * anchorY - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
@@ -1976,6 +1983,7 @@ function render() {
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
   LightningDashFX.draw(ox, oy);
+  ctx.restore(); // 월드 줌 끝 — 이하 HUD는 화면 좌표 1:1
 
   // HUD (PC 480×360 컴팩트 42px 바 / 모바일 360×H Safe Area + 60px 바)
   const ht = VIEW.hudTop;

@@ -746,13 +746,15 @@ function drawBackground() {
 
   // 공중 파츠 레이어 (층 높이에 따라 무한 스폰 · 해시 배치라 프레임마다 결정적)
   const t = S.tickCount;
+  const Z = VIEW.zoom || 1; // 월드 줌과 같은 배율로 공중 파츠·바닥을 키워 전경과 크기 비율을 맞춤
   zone.layers.forEach((L, li) => {
     const sheetFor = (part) => (L.dim || (part !== BG_P.FIRE && part !== BG_P.LANTERN) ? 'bg_parts_dim' : 'bg_parts'); // 광원(도깨비불·초롱)만 원색
-    const scale = L.scale || 1;
+    const scale = (L.scale || 1) * Z;
     const partH = 80 * scale, partW = 80 * scale;
-    const shift = rise * L.p;
-    const k0 = Math.floor((shift - partH) / L.cell);
-    const k1 = Math.ceil((shift + H + partH) / L.cell);
+    const cell = L.cell * Z;
+    const shift = rise * L.p * Z;
+    const k0 = Math.floor((shift - partH) / cell);
+    const k1 = Math.ceil((shift + H + partH) / cell);
     const totalW = L.parts.reduce((a, q) => a + q[1], 0);
     const camShiftX = -S.cam.x * L.p * 0.5;
     const wrapW = W + partW * 2;
@@ -773,15 +775,18 @@ function drawBackground() {
         if (part === BG_P.CRANE) x += (t * (0.25 + rx * 0.35)) * (flip ? 1 : -1); // 학은 천천히 날아감
         x = ((x % wrapW) + wrapW) % wrapW - partW;
       }
-      let bottom = H - (k * L.cell - shift) + (part === BG_P.MOUNTAIN ? 0 : (bgHash(k, seed + 5) - 0.5) * 30);
+      let bottom = H - (k * cell - shift) + (part === BG_P.MOUNTAIN ? 0 : (bgHash(k, seed + 5) - 0.5) * 30 * Z);
       if (part === BG_P.FIRE) bottom += Math.round(Math.sin(t * 0.05 + k) * 4);
       drawSpriteFrame(sheetFor(part), part, Math.round(x), Math.round(bottom), { scale, flipX: flip, lit: false });
     }
   });
 
   // 0층 바닥 (한옥 마을): 시작할 때만 발밑에 보이고 오를수록 아래로 사라짐
-  const groundDrop = rise * 0.6 + (isPC ? 170 : 110);
-  if (groundDrop < 330) drawSpriteFrame('bg_ground', 0, Math.round(W / 2), Math.round(H + groundDrop), { lit: false });
+  // 시작 시 지붕선이 도사 발밑(앵커) 바로 아래에 오도록 배치 → 0층에서 마을을 내려다보며 출발
+  const GZ = Math.max(Z, W / 480); // 바닥 그림(논리 폭 480)이 화면 폭보다 좁아지지 않게
+  const groundH = 316 * GZ; // bg_ground 논리 높이(632px ÷ res 2) × 줌
+  const groundTop = H * (VIEW.anchorY || 0.72) + (isPC ? -120 : 14) * Z + rise * 0.6 * Z; // PC는 아래 여백이 짧아 지붕선을 조금 올림
+  if (groundTop < H) drawSpriteFrame('bg_ground', 0, Math.round(W / 2), Math.round(groundTop + groundH), { lit: false, scale: GZ });
 }
 
 function drawDyingSpeechBubble(cx, cy) {

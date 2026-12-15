@@ -68,7 +68,8 @@ const PAL_KEYS = Object.keys(PAL).slice(0, 32); // 인덱스 0..31 = 32색 본�
 // 게임 로직·procedural 도형은 모두 논리 좌표(W×H)로 그리고, 기본 변환으로 2배 확대.
 // 고해상도 스프라이트(시트 res > 1)는 1:1 디바이스 픽셀로 찍혀 디테일이 살아남.
 // =====================================================================
-const PC_W = 480;
+const PC_W = 480;      // PC 최소 논리 폭 (4:3)
+const PC_W_MAX = 640;  // PC 최대 논리 폭 (16:9) — 창 비율에 맞춰 480~640 사이로 넓혀 좌우 검정 여백 제거
 const PC_H = 360;
 const MOBILE_W = 360;
 const MIN_H = 640;
@@ -87,6 +88,7 @@ const VIEW = {
   intScale: 0,
   cssW: W,
   cssH: H,
+  zoom: 1, // 월드(계단·캐릭터·적·이펙트) 카메라 줌 — render()가 매 프레임 VIEWPORT_CFG 값으로 갱신
 };
 
 const canvas = document.getElementById('gameCanvas');
@@ -102,17 +104,23 @@ function detectViewportMode(winW, winH) {
   return winW > winH ? 'pc' : 'mobile';
 }
 
-function computePCDisplaySize(availW, availH) {
-  const aw = Math.max(1, availW || PC_W);
+function computePCLogicalWidth(availW, availH) {
+  if (!availW || !availH) return PC_W;
+  const even = Math.round((PC_H * (availW / availH)) / 2) * 2;
+  return Math.max(PC_W, Math.min(PC_W_MAX, even));
+}
+
+function computePCDisplaySize(availW, availH, pcW = PC_W) {
+  const aw = Math.max(1, availW || pcW);
   const ah = Math.max(1, availH || PC_H);
-  const intScale = Math.min(Math.floor(aw / PC_W), Math.floor(ah / PC_H));
+  const intScale = Math.min(Math.floor(aw / pcW), Math.floor(ah / PC_H));
   if (intScale >= 1) {
-    return { intScale, cssW: PC_W * intScale, cssH: PC_H * intScale };
+    return { intScale, cssW: pcW * intScale, cssH: PC_H * intScale };
   }
-  const fit = Math.min(aw / PC_W, ah / PC_H);
+  const fit = Math.min(aw / pcW, ah / PC_H);
   return {
     intScale: 0,
-    cssW: Math.max(1, Math.floor(PC_W * fit)),
+    cssW: Math.max(1, Math.floor(pcW * fit)),
     cssH: Math.max(1, Math.floor(PC_H * fit)),
   };
 }
@@ -141,9 +149,9 @@ function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'm
   let cssH = vh || 780;
 
   if (isPC) {
-    nextW = PC_W;
+    nextW = computePCLogicalWidth(vw, vh);
     nextH = PC_H;
-    const disp = computePCDisplaySize(vw, vh);
+    const disp = computePCDisplaySize(vw, vh, nextW);
     intScale = disp.intScale;
     cssW = disp.cssW;
     cssH = disp.cssH;

@@ -228,7 +228,11 @@ const HAPTIC_CFG = {
 
 // PC(점프킹 스타일 480×360 4:3) + 모바일(바형 스마트폰 360×Adaptive H) 자동 전환 뷰포트 설정
 const VIEWPORT_CFG = {
-  pcWidth: 480,
+  pcWidth: 480,            // 최소 폭 (창이 넓으면 640까지 넓어짐, palette.js computePCLogicalWidth)
+  // 무한의 계단식 월드 줌: 계단·도사·적·이펙트를 플레이어 기준점 중심으로 확대 (배경 파츠·0층 바닥도 같은 배율)
+  //   모바일 1.5 → 계단 66px(화면 폭 18%) · 도사 72px · 위로 약 14칸 보임 / PC 1.3
+  worldZoomMobile: 1.5,
+  worldZoomPC: 1.3,
   pcHeight: 360,
   pcMinWidth: 720,         // 가로형(landscape) PC 전환 기준 폭
   pcPlayerAnchorY: 0.74,   // PC: 화면 상단 74% 지점(하단 ~26%) 고정 → 위쪽 224px 계단·보스 입구 시야 확보
