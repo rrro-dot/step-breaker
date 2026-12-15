@@ -65,6 +65,22 @@
       "frameW": 64,
       "frameH": 64,
       "res": 2
+    },
+    "enemies": {
+      "src": "./assets/sprites/enemies_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 80,
+      "frameH": 80,
+      "res": 2
+    },
+    "boss": {
+      "src": "./assets/sprites/boss_sheet.png",
+      "cols": 3,
+      "rows": 1,
+      "frameW": 224,
+      "frameH": 224,
+      "res": 4
     }
   }
 }
