@@ -145,9 +145,12 @@ const PixelFX = {
     this.bolts.push({ x, y, topY, offsets, forks, life: 12, maxLife: 12 });
     this.hitSpark(x, y - 6, true);
   },
+  // 격파 적 비행: enemies 시트 스프라이트가 회전하며 포물선으로 날아감 (crate 0 · slime 1 · 중갑병은 갑옷 파쇄 3번 칸)
   flyEnemy(x, y, dir, kind) {
+    const vxBase = 4.6 + Math.random() * 1.6;
     this.projectiles.push({
-      x, y: y - 12, vx: dir * 5.2, vy: -4.8, rot: 0, kind, life: 34,
+      x, y: y - 12, vx: dir * vxBase, vy: -6.2 - Math.random() * 1.4, rot: 0, kind, life: 46, maxLife: 46,
+      enemyFly: true, angle: 0, spin: dir * (0.34 + Math.random() * 0.12), dir,
     });
   },
   // 사망 소품 비행 (hero_props 시트: 0 갓 옆 · 1 갓 뒤집힘 · 2 운동화 · 3 부적). 시트가 없으면 그리지 않음
@@ -210,6 +213,17 @@ const PixelFX = {
       const pr = this.projectiles[i];
       pr.x += pr.vx; pr.y += pr.vy; pr.vy += 0.26;
       if (pr.life % 4 === 0) pr.rot = (pr.rot + 1) % 4;
+      if (pr.enemyFly) {
+        pr.angle += pr.spin;
+        // 꼬리 별가루 (불투명 PAL 도트)
+        if (pr.life % 3 === 0) {
+          this.particles.push({
+            x: pr.x - pr.vx * 0.6 + (Math.random() - 0.5) * 8, y: pr.y + 8 + (Math.random() - 0.5) * 8,
+            vx: -pr.vx * 0.15, vy: -0.4, life: 14, maxLife: 14, size: 3, grav: 0.02,
+            colors: [PAL.white, PAL.goldHi, PAL.flameMid],
+          });
+        }
+      }
       if (--pr.life <= 0) this.projectiles.splice(i, 1);
     }
   },
@@ -384,6 +398,14 @@ const PixelFX = {
         rect(px - w / 2, py - h / 2, w, h, col);
         if (horiz) rect(px - w / 2, pr.rot === 0 ? py + 1 : py - h / 2, w, 2, PAL.white);
         else rect(pr.rot === 1 ? px + 1 : px - w / 2, py - h / 2, 2, h, PAL.white);
+      } else if (pr.enemyFly && drawSpriteFrame('enemies', pr.kind === 'crate' ? 0 : pr.kind === 'slime' ? 1 : 3, px, py + 20, {
+        angle: pr.angle, flipX: pr.dir === -1, whiteFlash: pr.life > pr.maxLife - 4,
+      })) {
+        // 스프라이트 회전 비행 (시트 미로드 시 아래 도형 폴백)
+        if (pr.life > pr.maxLife - 4) {
+          rect(px - 14, py - 2, 28, 4, PAL.white);
+          rect(px - 2, py - 14, 4, 28, PAL.white);
+        }
       } else {
         const col = pr.kind === 'crate' ? PAL.goldBot : pr.kind === 'slime' ? PAL.limeMid : PAL.mintMid;
         const w = pr.rot % 2 === 0 ? 20 : 14;
