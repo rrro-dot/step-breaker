@@ -9,6 +9,7 @@ import * as lightningStrikeFx from './vendor/pixelfx/fx/lightning/lightning-stri
 import * as electrifiedFx from './vendor/pixelfx/fx/lightning/electrified.js';
 import * as bulletImpact from './vendor/pixelfx/fx/impacts/bullet-impact.js';
 import * as critHit from './vendor/pixelfx/fx/impacts/crit-hit.js';
+import * as parryFx from './vendor/pixelfx/fx/impacts/parry.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -742,8 +743,8 @@ const LightningDashFX = {
 };
 
 // =====================================================================
-// 13-C. IMPACT FX — pixelfx/fx/impacts/bullet-impact & crit-hit (320×180 공용 프레임)
-//   · createFrame(320, 180) 1장 재사용 + 일반 피격 createFx(bulletImpact, { x, y }) / 보스 막타 createFx(critHit, { x, y })
+// 13-C. IMPACT FX — pixelfx/fx/impacts/{bullet-impact, crit-hit, parry} (320×180 공용 프레임)
+//   · createFrame(320, 180) 1장 재사용 + 일반 피격 createFx(bulletImpact, { x, y }) / 보스 막타 createFx(critHit, { x, y }) / 2히트 갑옷 벗김 createFx(parryFx, { x, y })
 //   · 60Hz 고정 스텝 fx.update(dt) 및 fx.done() 완료 인스턴스 자동 정리
 //   · 렌더 시 fx.draw(frame) → composite(frame, imageData.data, null) → 이진 알파·32색 PAL 스냅 → drawImage
 //   · 활성 목록은 S.bulletImpacts 공유 상태로 관리하고 각 anchor를 forEachInterpObject()에 등록해 120Hz 보간
@@ -753,10 +754,12 @@ const IMPACT_FX_H = 180;
 const IMPACT_MAX = 12;
 const IMPACT_HEIGHT = 18;
 const IMPACT_CRIT_HEIGHT = 24;
+const IMPACT_PARRY_HEIGHT = 22;
 const IMPACT_SCREEN_CY_RATIO = 0.47;
 const PFX_IMPACT_WARM = () => [PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
 const PFX_IMPACT_COOL = () => [PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.goldMid, PAL.goldBright, PAL.flash];
 const PFX_CRIT_PAL = () => [PAL.ink, PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
+const PFX_PARRY_PAL = () => [PAL.ink, PAL.woodDark, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.hanji, PAL.flash];
 
 function ensureImpactList() {
   if (!Array.isArray(S.bulletImpacts)) S.bulletImpacts = [];
@@ -819,11 +822,12 @@ const BulletImpactFX = {
   _push(space, anchorX, anchorY, fxX, fxY, dx = 1, opts = {}) {
     const list = ensureImpactList();
     while (list.length >= IMPACT_MAX) list.shift();
-    const isCrit = opts.kind === 'crit';
-    const height = typeof opts.height === 'number' ? opts.height : (isCrit ? IMPACT_CRIT_HEIGHT : IMPACT_HEIGHT);
+    const kind = opts.kind === 'crit' ? 'crit' : (opts.kind === 'parry' ? 'parry' : 'bullet');
+    const defaultH = kind === 'crit' ? IMPACT_CRIT_HEIGHT : (kind === 'parry' ? IMPACT_PARRY_HEIGHT : IMPACT_HEIGHT);
+    const height = typeof opts.height === 'number' ? opts.height : defaultH;
     const flip = dx < 0;
     const seed = ((S.tickCount * 13 + this.seedSeq++) & 4095) + 1;
-    const fx = isCrit
+    const fx = kind === 'crit'
       ? createFx(critHit, {
         x: fxX,
         y: fxY + height,
@@ -833,18 +837,27 @@ const BulletImpactFX = {
         palette: PFX_CRIT_PAL(),
         seed,
       })
-      : createFx(bulletImpact, {
-        x: fxX,
-        y: fxY + height,
-        flip,
-        height,
-        palette: opts.cool ? PFX_IMPACT_COOL() : PFX_IMPACT_WARM(),
-        stone: opts.cool ? PAL.stoneLight : PAL.stoneMid,
-        seed,
-      });
+      : kind === 'parry'
+        ? createFx(parryFx, {
+          x: fxX,
+          y: fxY + height,
+          flip,
+          height,
+          palette: PFX_PARRY_PAL(),
+          seed,
+        })
+        : createFx(bulletImpact, {
+          x: fxX,
+          y: fxY + height,
+          flip,
+          height,
+          palette: opts.cool ? PFX_IMPACT_COOL() : PFX_IMPACT_WARM(),
+          stone: opts.cool ? PAL.stoneLight : PAL.stoneMid,
+          seed,
+        });
     const entry = {
       fx,
-      kind: isCrit ? 'crit' : 'bullet',
+      kind,
       space,
       height,
       anchor: { x: anchorX, y: anchorY, prevX: anchorX, prevY: anchorY },
@@ -865,6 +878,16 @@ const BulletImpactFX = {
     const vp = this.getViewportRect(H * IMPACT_SCREEN_CY_RATIO);
     const pt = this.toEffectCoords(sx, sy, vp);
     return this._push('screen', sx, sy, pt.x, pt.y, dx, { ...opts, kind: 'crit' });
+  },
+
+  /** 2히트 적 첫 타격 갑옷 벗김 전용 parry 이펙트: 월드 좌표를 320×180 좌표로 변환해 생성 */
+  spawnParryWorld(wx, wy, dx = 1, opts = {}) {
+    return this.spawnWorld(wx, wy, dx, { ...opts, kind: 'parry' });
+  },
+
+  /** 화면 좌표 parry 이펙트 (필요 시 보스/UI 연동용) */
+  spawnParryScreen(sx, sy, dx = 1, opts = {}) {
+    return this.spawnScreen(sx, sy, dx, { ...opts, kind: 'parry' });
   },
 
   /** 계단 등반 월드 좌표 (wx, wy) 적 피격 시 320×180 좌표 변환 후 생성 */
@@ -940,7 +963,7 @@ const BulletImpactFX = {
     if (drawn) this._compositeAndBlit(vp);
   },
 
-  /** 계단 등반 월드 공간 적 타격 이펙트 렌더 (카메라 보간과 연동) */
+  /** 계단 등반 월드 공간 적 타격·갑옷 벗김 이펙트 렌더 (카메라 보간과 연동) */
   drawWorld(ox, oy, anchorX, anchorY, zoom) {
     const list = S.bulletImpacts;
     if (!Array.isArray(list) || list.length === 0) return;
@@ -970,6 +993,15 @@ const CritHitFX = {
   spawn(sx, sy, dx = 1, opts = {}) { return BulletImpactFX.spawnCrit(sx, sy, dx, opts); },
   update(dt = PFX_STEP) { BulletImpactFX.update(dt); },
   draw(ox = 0, oy = 0) { BulletImpactFX.drawScreen(ox, oy); },
+  clear() { BulletImpactFX.clear(); },
+};
+
+/** 2히트 적 첫 타격 갑옷 벗김 전용 parry 이펙트 핸들 (BulletImpactFX 320×180 공용 프레임 사용) */
+const ParryFX = {
+  spawnWorld(wx, wy, dx = 1, opts = {}) { return BulletImpactFX.spawnParryWorld(wx, wy, dx, opts); },
+  spawnScreen(sx, sy, dx = 1, opts = {}) { return BulletImpactFX.spawnParryScreen(sx, sy, dx, opts); },
+  update(dt = PFX_STEP) { BulletImpactFX.update(dt); },
+  drawWorld(ox, oy, anchorX, anchorY, zoom) { BulletImpactFX.drawWorld(ox, oy, anchorX, anchorY, zoom); },
   clear() { BulletImpactFX.clear(); },
 };
 
@@ -1740,4 +1772,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { BulletImpactFX, CritHitFX, LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { BulletImpactFX, CritHitFX, LightningDashFX, ParryFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
