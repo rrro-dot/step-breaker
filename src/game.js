@@ -165,6 +165,18 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
   const dh = Math.max(1, Math.round(opts.h || (fh * scale) / res));
 
   // 실시간 2D 노말 맵 광원이 활성화된 경우 시트 프레임 1회 베이킹 후 drawLitSprite로 출력
+  // 회전 출력 (격파 적 비행 등): 프레임 중심 기준 save/translate/rotate/restore만 사용 (setTransform 금지 규칙 준수)
+  if (opts.angle) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(bottomY - dh / 2));
+    ctx.rotate(opts.angle);
+    if (opts.flipX) ctx.scale(-1, 1);
+    ctx.drawImage(entry.img, sx, sy, fw, fh, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
+    ctx.restore();
+    return true;
+  }
+
   if (opts.lit !== false && sheetKey !== 'tiles') {
     const cacheKey = `sheet_${sheetKey}_${frameIdx}_${fw}x${fh}`;
     const baked = bakeSheetFrame(cacheKey, entry.img, sx, sy, fw, fh);

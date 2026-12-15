@@ -691,7 +691,7 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
   }
 
   const bombSlot = resolveBossSpriteSlot('bomb_lord');
-  let drewBombSprite = bombSlot >= 0 && drawSpriteFrame('boss', bombSlot, bx, by + 36, { scale: 2, whiteFlash: wf });
+  let drewBombSprite = bombSlot >= 0 && drawSpriteFrame('boss', bombSlot, bx, by + 36, { scale: 2, whiteFlash: wf, lit: wf }); // 이무기 원화 색 보존 (난색 램프 재채색 제외, 피격 섬광만 라이팅 경로)
 
   // 외부 시트 미로드 시 노말 맵 베이킹 프로시저럴 폭탄 군주 + 실시간 폭탄 광원 반사
   if (!drewBombSprite) {
