@@ -2204,19 +2204,22 @@ if (btnDevMenu && topBar) {
 btnTogglePanel.addEventListener('click', () => balancePanel.classList.toggle('collapsed'));
 
 const slD0 = document.getElementById('slD0'), slBase = document.getElementById('slBase'),
-      slR0 = document.getElementById('slR0'), slRmax = document.getElementById('slRmax');
+      slR0 = document.getElementById('slR0'), slRmax = document.getElementById('slRmax'),
+      slLate = document.getElementById('slLate');
 function syncSliders() {
   balance.D0 = parseFloat(slD0.value); balance.base = parseFloat(slBase.value);
   balance.R0 = parseFloat(slR0.value); balance.Rmax = parseFloat(slRmax.value);
+  balance.lateBase = parseFloat(slLate.value);
   document.getElementById('valD0').textContent = balance.D0.toFixed(1);
   document.getElementById('valBase').textContent = balance.base.toFixed(4);
   document.getElementById('valR0').textContent = balance.R0.toFixed(1);
   document.getElementById('valRmax').textContent = balance.Rmax.toFixed(1);
+  document.getElementById('valLate').textContent = balance.lateBase.toFixed(4);
   updatePanel();
 }
-[slD0, slBase, slR0, slRmax].forEach((s) => s.addEventListener('input', syncSliders));
+[slD0, slBase, slR0, slRmax, slLate].forEach((s) => s.addEventListener('input', syncSliders));
 document.getElementById('btnResetBalance').addEventListener('click', () => {
-  slD0.value = '18'; slBase.value = '1.0026'; slR0.value = '4.2'; slRmax.value = '9.0'; syncSliders();
+  slD0.value = '18'; slBase.value = '1.0026'; slR0.value = '4.2'; slRmax.value = '9.0'; slLate.value = '1.0005'; syncSliders();
 });
 
 // =====================================================================
