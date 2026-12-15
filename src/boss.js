@@ -414,6 +414,7 @@ function dealBossDamage(dmg, dx, label, col) {
   }
   if (boss.type === 'bomb_lord') checkBombLordEnrage();
   if (boss.type === 'gold_toad') {
+    if (PixelFX.coinBurst) PixelFX.coinBurst(bx + dx * 24, by + 20, dx, dmg >= 2.5); // 금두꺼비 배에서 튀는 엽전
     boss.toadHurt = 0.2;
     boss.toadHurtFrame = dmg >= 2.5 ? TOAD_FRAME.blown : (boss.hitCount % 2 === 0 ? TOAD_FRAME.wince : TOAD_FRAME.flinch);
   }

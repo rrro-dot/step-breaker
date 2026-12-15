@@ -1374,6 +1374,7 @@ function updateFixed(dt) {
         requestInterpSnap(); // 번개 돌진 한 칸 이동
         SFX.step(S.combo + S.autoMove.stepIdx);
         S.autoMove.stepIdx++; S.autoMove.remaining--;
+        if (S.floor >= S.nextBossFloor) S.autoMove.remaining = 0; // 보스 문턱에서 돌진 정지 후 보스전 진입 (#26)
       } else S.autoMove.remaining = 0;
 
       if (S.autoMove.remaining <= 0) {

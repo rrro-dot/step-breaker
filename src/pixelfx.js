@@ -186,6 +186,30 @@ const PixelFX = {
     }
     this.burst(x, y, 10, cols, -1.6);
   },
+  // 400F 금두꺼비 요괴 배 타격·반격 시 튀는 황금 엽전 스파크 (32색 PAL 전용)
+  coinBurst(x, y, dir, heavy = false) {
+    const d = dir >= 0 ? 1 : -1;
+    const cols = [PAL.goldBright, PAL.goldMid, PAL.flash, PAL.goldDark, PAL.greenLight];
+    const count = heavy ? 14 : 7;
+    if (heavy) this.ring(x, y, 40, [PAL.goldBright, PAL.goldMid]);
+    for (let i = 0; i < count; i++) {
+      const ang = (i * Math.PI * 2) / count + (Math.random() - 0.5) * 0.4;
+      const spd = (heavy ? 2.8 : 2.0) + Math.random() * 2.4;
+      const maxLife = (heavy ? 12 : 9) + Math.floor(Math.random() * 5);
+      this.sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd + d * 0.8,
+        vy: Math.sin(ang) * spd - 1.1,
+        dx: Math.cos(ang),
+        dy: Math.sin(ang),
+        len: heavy ? 7 : 5,
+        life: maxLife,
+        maxLife,
+        colors: cols,
+      });
+    }
+    this.burst(x, y, heavy ? 14 : 8, cols, -2.0);
+  },
   /** 낙뢰 (기존 지그재그 사각형 번개 대체): pixelfx lightning-strike 하나만 — LightningDashFX.strike로 위임. topY는 호환용 */
   lightningStrike(x, y, topY = y - 280) { // eslint-disable-line no-unused-vars
     LightningDashFX.strike(x, y + 4);
