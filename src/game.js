@@ -627,7 +627,6 @@ function triggerManualLightningDash() {
   SFX.thunder();
   vibrate(HAPTIC_CFG.heavy);
   flashBorder(PAL.goldHi, 0.30);
-  PixelFX.lightningStrike(S.player.x, S.player.y - 6, S.player.y - 280);
   Lighting.addFlash(S.player.x, S.player.y - 18, 175, 2.0, 'cool', 0.08, true);
   PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
   PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
@@ -1364,8 +1363,6 @@ function updateFixed(dt) {
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
           Lighting.addFlash(target.x, target.y - 14, 135, 1.9, 'cool', 0.08, true);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
-        } else if (S.autoMove.stepIdx % 3 === 0) {
-          PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
@@ -1932,9 +1929,8 @@ function render() {
     const pulse = ((S.tickCount >> 2) & 1) ? 0.85 : 0.55;
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 92, pulse, 'cool', 38);
   }
-  for (let bi = 0; bi < PixelFX.bolts.length; bi++) {
-    const bolt = PixelFX.bolts[bi];
-    Lighting.addLight(ox + bolt.x, oy + bolt.y - 18, 150, 1.7, 'cool', 42);
+  for (const a of LightningDashFX.lights()) {
+    Lighting.addLight(ox + a.x, oy + a.y - 18, 150, 1.7, 'cool', 42);
   }
   if (S.feverTimer > 0) {
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 175, 1.65, 'warm', 44);
@@ -1993,7 +1989,7 @@ function render() {
     }
   });
   drawRaymanHero(ox + S.player.x, oy + S.player.y);
-  drawLightningBolt(ox, oy, worldTopY);
+  // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
   LightningDashFX.draw(ox, oy);
