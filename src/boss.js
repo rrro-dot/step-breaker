@@ -83,17 +83,17 @@ function startBossStage(bossType) {
 
   boss.type = bossType;
   if (isGiant) {
-    boss.name = '철갑 거인 IRON GIANT';
-    boss.introSub = '강철 방패 회피 · 열린 약점 난타!';
+    boss.name = '도깨비 대왕 DOKKAEBI KING';
+    boss.introSub = '불방망이 방어 회피 · 열린 약점 난타!';
     boss.maxHp = 28 + (tier - 1) * 10;
     boss.maxTime = 11.0;
   } else if (isBomb) {
-    boss.name = '폭탄 군주 BOMB LORD';
-    boss.introSub = '타겟 존 ◀ / ▶ 폭탄 킥백 반사!';
+    boss.name = '이무기 IMUGI';
+    boss.introSub = '타겟 존 ◀ / ▶ 불구슬 킥백 반사!';
     boss.maxHp = BOMB_LORD_CFG.baseHp + (tier - 1) * BOMB_LORD_CFG.hpPerTier;
     boss.maxTime = BOMB_LORD_CFG.maxTime;
   } else {
-    boss.name = '쌍두 슬라임 킹 SLIME KING';
+    boss.name = '산군 호랑이 SANGUN TIGER';
     boss.introSub = '3회 패링 → 그로기 극딜!';
     boss.maxHp = 24 + (tier - 1) * 8;
     boss.maxTime = 14.0;
@@ -131,7 +131,7 @@ function checkBombLordEnrage() {
     SFX.bossWarn();
     flashBorder(PAL.flameMid, 0.35);
     S.cam.shake = 7;
-    showBanner('🔥 폭탄 군주 분노!', '속도 1.25배 · 0.28초 좌-우 2연속 투척!', PAL.trapMid, PAL.white, 1.15);
+    showBanner('🔥 이무기 분노!', '속도 1.25배 · 0.28초 좌-우 2연속 투척!', PAL.trapMid, PAL.white, 1.15);
   }
 }
 
