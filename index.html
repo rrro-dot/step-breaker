@@ -308,15 +308,18 @@
     }
     body.mode-pc .workspace { align-items: center; justify-content: center; }
     /* 가로(PC) 모드에서도 조작 버튼을 숨기지 않음: 캔버스 하단 모서리에 겹쳐 고정 (◀ 왼쪽 · ⚡ · 오른쪽 ▶) */
+    /* 가로 화면 조작부: 왼손 ◀ (왼쪽 아래) · 오른손 ⚡▶ (오른쪽 아래에 붙여서) — 엄지가 닿는 거리에 크게 배치 */
     body.mode-pc .controls-row {
       position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
-      grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) minmax(96px, 150px);
-      gap: 8px; padding: 0 10px 10px; background: none; border-top: 0; pointer-events: none;
+      display: flex; align-items: flex-end; justify-content: flex-start;
+      gap: 10px; padding: 0 12px 12px; background: none; border-top: 0; pointer-events: none;
     }
     body.mode-pc .controls-row > * { pointer-events: auto; }
+    body.mode-pc .controls-row .btn-left { order: 1; width: clamp(110px, 17vw, 190px); height: clamp(64px, 17vh, 96px); margin-right: auto; }
+    body.mode-pc .controls-row .btn-lightning { order: 2; width: clamp(72px, 10vw, 110px); height: clamp(64px, 17vh, 96px); }
+    body.mode-pc .controls-row .btn-right { order: 3; width: clamp(110px, 17vw, 190px); height: clamp(64px, 17vh, 96px); }
     body.mode-pc .controls-row .btn-dir { padding: 8px 6px; }
-    body.mode-pc .controls-row .btn-dir-main { font-size: 13px; }
-    body.mode-pc .controls-row .btn-lightning { justify-self: center; width: 64px; }
+    body.mode-pc .controls-row .btn-dir-main { font-size: 15px; }
     body.mode-pc .overlay { padding: 16px 24px; }
     body.mode-pc .kick-tip-pill,
     body.mode-pc .trait-section,

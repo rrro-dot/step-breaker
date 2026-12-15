@@ -1927,10 +1927,8 @@ function render() {
   Lighting.beginFrame(VIEWPORT_CFG.worldLightScale || 1.25);
   if (S.state === 'AUTO_MOVE' || S.lightningBolt.timer > 0) {
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 185, 1.95, 'cool', 42);
-  } else if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
-    const pulse = ((S.tickCount >> 2) & 1) ? 0.85 : 0.55;
-    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 92, pulse, 'cool', 38);
   }
+  // (충전 완료 시 도사를 파랗게 물들이던 청색 점광원 펄스는 제거 — 충전 아우라는 pixelfx electrified 하나로 표현)
   for (const a of LightningDashFX.lights()) {
     Lighting.addLight(ox + a.x, oy + a.y - 18, 150, 1.7, 'cool', 42);
   }
@@ -1990,9 +1988,10 @@ function render() {
       rect(ax - 4, ay - 26, 8, 20, PAL.flash);
     }
   });
-  LightningDashFX.drawAura(ox, oy, 'back');
-  drawRaymanHero(ox + S.player.x, oy + S.player.y);
-  LightningDashFX.drawAura(ox, oy, 'front');
+  const heroScale = VIEWPORT_CFG.heroScale || 1; // 도사는 계단보다 한 단계 크게 (발밑 기준 확대, 판정 좌표 불변)
+  LightningDashFX.drawAura(ox, oy, 'back', heroScale);
+  drawRaymanHero(ox + S.player.x, oy + S.player.y, heroScale);
+  LightningDashFX.drawAura(ox, oy, 'front', heroScale);
   // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
