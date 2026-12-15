@@ -40,7 +40,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
-import { BulletImpactFX, LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
+import { BulletImpactFX, LightningDashFX, ParryFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
@@ -680,7 +680,7 @@ function performRaymanAttack(targetStair, dx) {
     vibrate(HAPTIC_CFG.light);
     PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 18, dx, false);
     PixelFX.impact(targetStair.x, targetStair.y - 14);
-    BulletImpactFX.spawnWorld(targetStair.x, targetStair.y - 14, dx, { cool: true });
+    ParryFX.spawnWorld(targetStair.x, targetStair.y - 14, dx);
     PixelFX.shieldBreakDebris(targetStair.x, targetStair.y, dx);
     Lighting.addFlash(targetStair.x, targetStair.y - 16, 140, 2.0, 'cool', 0.08, true);
     PixelFX.text(targetStair.x, targetStair.y - 38, 'CLANG!', PAL.white, true);
