@@ -670,13 +670,15 @@ const LightningDashFX = {
     return 0;
   },
   /** layer: 'back'(도사 뒤) · 'front'(도사 위) */
-  drawAura(ox, oy, layer) {
+  drawAura(ox, oy, layer, scale = 1) {
     const A = this.aura;
     if (!A) return;
     const L = layer === 'back' ? A.back : A.front;
     clearFrame(L.frame);
     A.act.fx.draw(L.frame, layer);
-    blitPfxLayer(L, ox + A.anchor.x - A.ox, oy + A.anchor.y - A.oy, false);
+    // 도사 표시 배율과 같게 발끝 기준으로 확대 (save/translate/scale/restore)
+    const fx = ox + A.anchor.x, fy = oy + A.anchor.y;
+    drawWithPose(fx, fy, scale !== 1 ? { sx: scale, sy: scale } : null, () => blitPfxLayer(L, fx - A.ox, fy - A.oy, false));
   },
 
   /** 낙뢰·벼락 위치의 점광원 (기존 PixelFX.bolts 광원 대체) */
