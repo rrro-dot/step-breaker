@@ -185,18 +185,9 @@ const PixelFX = {
     }
     this.burst(x, y, 10, cols, -1.6);
   },
-  lightningStrike(x, y, topY = y - 280) {
-    const segCount = 8;
-    const offsets = [];
-    for (let i = 0; i <= segCount; i++) {
-      if (i === 0 || i === segCount) offsets.push(0);
-      else offsets.push((i % 2 === 1 ? -1 : 1) * (10 + Math.floor(Math.random() * 14)));
-    }
-    const forks = [
-      { seg: 2, dir: -1, len: 24 + Math.floor(Math.random() * 16) },
-      { seg: 5, dir: 1, len: 20 + Math.floor(Math.random() * 16) },
-    ];
-    this.bolts.push({ x, y, topY, offsets, forks, life: 12, maxLife: 12 });
+  /** 낙뢰 (기존 지그재그 사각형 번개 대체): pixelfx lightning-strike 하나만 — LightningDashFX.strike로 위임. topY는 호환용 */
+  lightningStrike(x, y, topY = y - 280) { // eslint-disable-line no-unused-vars
+    LightningDashFX.strike(x, y + 4);
     this.hitSpark(x, y - 6, true);
   },
   // 격파 적 비행: enemies 시트 스프라이트가 회전하며 포물선으로 날아감 (crate 0 · slime 1 · 중갑병은 갑옷 파쇄 3번 칸)
@@ -495,7 +486,10 @@ const PixelFX = {
 // =====================================================================
 const PFX_ALPHA_CUT = 140;
 const PFX_STEP = 1 / 60;
-const PFX_MAX_STRIKES = 3;
+const PFX_MAX_STRIKES = 1;        // 낙뢰는 화면에 하나만 — 새 낙뢰가 오면 이전 것을 즉시 교체 (중첩 금지)
+const PFX_STRIKE_HOLD = 0.32;      // 낙뢰 유지 후 페이드 시작 (잔상 짧게)
+const PFX_STRIKE_GAP = 0.1;        // 0.1초 안의 연속 요청은 하나로 합침
+const PFX_DASH_TAIL = 0.35;        // 대시가 끝난 뒤 손뼉 벼락 잔상 유지 시간
 // pixelfx 램프를 처음부터 32색 PAL 값으로 넘김 (어두움 → 밝음)
 const PFX_VOLT = () => [PAL.ink, PAL.night, PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.flash, PAL.flash];
 const PFX_SPARKS = () => [PAL.flash, PAL.goldBright, PAL.blueBright, PAL.blueLight];
@@ -576,7 +570,9 @@ const LightningDashFX = {
   },
   /** 착지·관통 낙뢰: 충전 시그질·암전 구간(0~0.76s)을 건너뛰고 첫 낙뢰 직후부터 재생 */
   strike(x, y) {
-    if (this.strikes.length >= PFX_MAX_STRIKES) this.strikes.shift();
+    const last = this.strikes[this.strikes.length - 1];
+    if (last && last.age < PFX_STRIKE_GAP) { last.anchor.x = x; last.anchor.y = y; last.anchor.prevX = x; last.anchor.prevY = y; return; }
+    while (this.strikes.length >= PFX_MAX_STRIKES) this.strikes.shift();
     const [w, h] = lightningStrikeFx.meta.size, [ox, oy] = lightningStrikeFx.meta.origin;
     const fx = createFx(lightningStrikeFx, { x: ox, y: oy, seed: (S.tickCount * 7 + this.strikes.length) & 1023, palette: PFX_VOLT(), sparks: PFX_SPARKS() });
     fx.update(0.78);
@@ -587,15 +583,16 @@ const LightningDashFX = {
     const D = this.dash;
     if (D) {
       if (D.following && S.state === 'AUTO_MOVE') { D.anchor.x = S.player.x; D.anchor.y = S.player.y; D.dir = S.player.dir; }
-      else D.following = false;
+      else if (D.following) { D.following = false; D.tail = PFX_DASH_TAIL; }
       D.act.update(PFX_STEP);
+      if (!D.following && (D.tail -= PFX_STEP) <= 0) D.act.stop(); // 착지 후 잔상 짧게 끊음 (0.3초 페이드)
       if (D.act.done()) this.dash = null;
     }
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const k = this.strikes[i];
       k.age += PFX_STEP;
       k.fx.update(PFX_STEP);
-      if (k.age > 0.75) k.fx.stop();
+      if (k.age > PFX_STRIKE_HOLD) k.fx.stop();
       if (k.fx.done()) this.strikes.splice(i, 1);
     }
   },
@@ -608,6 +605,13 @@ const LightningDashFX = {
     if (t < 0.12) return { sheet: 'hero_punch', frame: 1 };          // 손뼉 직전
     if (D.act.frozen || t < 0.55) return { sheet: 'hero_kick', frame: 2 }; // 공격·정지 (CLAP)
     return { sheet: 'hero_jump', frame: 1 };                          // 연쇄 이동
+  },
+  /** 낙뢰·벼락 위치의 점광원 (기존 PixelFX.bolts 광원 대체) */
+  lights() {
+    const out = [];
+    for (const k of this.strikes) if (k.age < PFX_STRIKE_HOLD) out.push(k.anchor);
+    if (this.dash && this.dash.act.t < 0.5) out.push(this.dash.anchor);
+    return out;
   },
   interpObjects() {
     const out = [];
@@ -632,6 +636,24 @@ const LightningDashFX = {
   },
   clear() { this.dash = null; this.strikes.length = 0; },
 };
+
+
+/**
+ * 보스·캐릭터 모션용 변형 그리기: 기준점(발밑) 고정 이동·회전·스케일. save/translate/rotate/scale/restore만 사용.
+ * pose = { dx, dy, rot, sx, sy } (논리 px · 라디안 · 배율)
+ */
+function drawWithPose(pivotX, pivotY, pose, fn) {
+  if (!pose) return fn();
+  ctx.save();
+  ctx.translate(Math.round(pivotX + (pose.dx || 0)), Math.round(pivotY + (pose.dy || 0)));
+  if (pose.rot) ctx.rotate(pose.rot);
+  if ((pose.sx && pose.sx !== 1) || (pose.sy && pose.sy !== 1)) ctx.scale(pose.sx || 1, pose.sy || 1);
+  ctx.translate(-Math.round(pivotX), -Math.round(pivotY));
+  ctx.imageSmoothingEnabled = false;
+  const r = fn();
+  ctx.restore();
+  return r;
+}
 
 // =====================================================================
 // 14. RENDERER (5-LAYER PARALLAX + RAYMAN HERO + BOSS ARENA)
@@ -1395,4 +1417,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };

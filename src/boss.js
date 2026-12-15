@@ -12,7 +12,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { Lighting, bakeProceduralSprite, drawLitSprite } from './lighting.js';
-import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
+import { LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
 import { S, Sprites, clearPendingDir, drawFeverFrame, drawShieldShards, drawSpriteFrame, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
 
 function getBossLayout() {
@@ -188,6 +188,7 @@ function startBossStage(bossType, loopOverride = null) {
   boss.kickStreak = 0; boss.throwAnimDir = 0; boss.throwAnimTimer = 0; boss.lastThrowLane = 0;
   boss.doubleToggle = true; boss.zoneFlashL = 0; boss.zoneFlashR = 0;
   boss.engagedGateFloor = S.floor;
+  resetBossMotion();
 
   S.autoMove.remaining = 0; S.crumbleTimer = 0; S.crackedTimer = 0; S.hitStopTimer = 0; S.banner.timer = 0; PixelFX.clear(); Lighting.clearFlashes();
   S.state = 'BOSS_INTRO';
@@ -225,9 +226,119 @@ function enterSangunGroggy() {
   showBanner('💫 산군 그로기!! 양쪽 광속 연타!', `${SANGUN_CFG.groggyDur.toFixed(1)}초간 극딜 찬스!`, PAL.goldMid, PAL.ink, 1.2);
 }
 
+
+// =====================================================================
+// BOSS MOTION — 보스가 정지 그림처럼 보이지 않게: 상태·틱 타이머로 목표 자세를 정하고
+// 지수 감쇠(부드럽게 따라감) + 스프링(피격 반동)으로 매 로직 틱(60Hz) 갱신 → 뚝뚝 끊기지 않음.
+// 그리기는 pixelfx.drawWithPose (save/translate/rotate/scale/restore)만 사용.
+// =====================================================================
+const BOSS_MOTION_CFG = {
+  // 피격 반동 스프링: k(강성) · c(감쇠) · kick(밀려나는 속도 px/s) · twist(회전 충격 rad/s)
+  iron_giant: { k: 70, c: 9, kick: 150, twist: 0.9, follow: 9 },   // 묵직한 넉백 (느리게 밀렸다 천천히 복귀)
+  slime_king: { k: 330, c: 26, kick: 240, twist: 1.6, follow: 16 }, // 날렵한 반동 + 짧은 경직
+  bomb_lord: { k: 120, c: 5, kick: 90, twist: 3.2, follow: 7 },    // 몸통이 크게 요동 (회전 진동 오래)
+};
+
+function resetBossMotion() {
+  boss.mot = {
+    t: 0, x: 0, vx: 0, r: 0, vr: 0,              // 스프링 반동 (위치·회전)
+    dx: 0, dy: 0, rot: 0, sx: 1, sy: 1,          // 부드럽게 따라가는 현재 자세
+    smash: 0, leap: 0, lunge: 0, stiff: 0,        // 동작 타이머 (초)
+    prevGuard: 0, prevTele: 0, prevParry: 0, prevThrow: 0,
+  };
+}
+
+/** 피격: dir(-1 왼쪽에서 맞음 → 오른쪽으로 밀림 … 부호 그대로 사용), power 1 기준 */
+function bossMotionHit(dir, power = 1) {
+  if (!boss.mot) resetBossMotion();
+  const cfg = BOSS_MOTION_CFG[boss.type] || BOSS_MOTION_CFG.iron_giant;
+  const p = Math.max(0.6, Math.min(2.2, power));
+  const d = dir === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(dir);
+  boss.mot.vx += d * cfg.kick * p;
+  boss.mot.vr += d * cfg.twist * p;
+  if (boss.type === 'slime_king') boss.mot.stiff = 0.12; // 경직
+}
+
+function updateBossMotion(dt) {
+  if (!boss.mot) resetBossMotion();
+  const m = boss.mot, cfg = BOSS_MOTION_CFG[boss.type] || BOSS_MOTION_CFG.iron_giant;
+  m.t += dt;
+  // 스프링 반동 적분 (반암시적 오일러)
+  m.vx += (-cfg.k * m.x - cfg.c * m.vx) * dt; m.x += m.vx * dt;
+  m.vr += (-cfg.k * m.r - cfg.c * m.vr) * dt; m.r += m.vr * dt;
+  m.x = Math.max(-24, Math.min(24, m.x)); m.r = Math.max(-0.35, Math.min(0.35, m.r));
+  for (const key of ['smash', 'leap', 'lunge', 'stiff']) if (m[key] > 0) m[key] = Math.max(0, m[key] - dt);
+
+  // 동작 시작 감지 (상태 변화의 가장자리)
+  if (boss.type === 'iron_giant') {
+    if (boss.guardSide !== 0 && m.prevGuard === 0) m.smash = 0.26; // 불방망이 내려치기
+    m.prevGuard = boss.guardSide;
+  } else if (boss.type === 'slime_king') {
+    if (m.prevTele > 0 && boss.telegraphTimer <= 0 && boss.phase !== 'GROGGY') m.leap = 0.3; // 도약·할퀴기
+    if (boss.parryFlashTimer > m.prevParry) bossMotionHit(-boss.attackDir, 1.1);          // 패링 반동
+    m.prevTele = boss.telegraphTimer; m.prevParry = boss.parryFlashTimer;
+  } else if (boss.type === 'bomb_lord') {
+    if (boss.throwAnimTimer > 0 && m.prevThrow <= 0) m.lunge = 0.3;                         // 여의주 발사
+    m.prevThrow = boss.throwAnimTimer;
+  }
+
+  // 목표 자세
+  const t = m.t;
+  let dx = 0, dy = 0, rot = 0, sx = 1, sy = 1;
+  if (boss.type === 'iron_giant') {
+    sy = 1 + Math.sin(t * 3.0) * 0.018; sx = 1 - Math.sin(t * 3.0) * 0.012;        // 숨쉬기
+    if (boss.guardWarnTimer > 0 && boss.guardWarnSide !== 0) {                     // 예고: 반대로 젖히며 치켜듦
+      rot = -boss.guardWarnSide * 0.11; dy = -6; sy = 1.04; sx = 0.97;
+    }
+    if (boss.guardSide !== 0) {                                                    // 발동·타격: 휘둘러 내려침
+      const u = m.smash > 0 ? 1 - m.smash / 0.26 : 1;
+      const hit = Math.sin(Math.min(1, u) * Math.PI);
+      rot = boss.guardSide * (0.05 + 0.12 * hit); dy = 3 + 5 * hit; sx = 1 + 0.07 * hit; sy = 1 - 0.07 * hit;
+      dx = boss.guardSide * 6 * hit;
+    }
+    if (boss.stunTimer > 0) { rot = Math.sin(t * 9) * 0.05; dy = 4; }
+  } else if (boss.type === 'slime_king') {
+    rot = Math.sin(t * 2.2) * 0.02; sy = 1 + Math.sin(t * 4) * 0.015;
+    if (boss.phase === 'GROGGY') {                                                  // 그로기: 비틀
+      rot = Math.sin(t * 6) * 0.09; dy = 6; sy = 0.92; sx = 1.05;
+    } else if (boss.telegraphTimer > 0) {                                           // 예고: 웅크림·포효 떨림
+      const u = 1 - boss.telegraphTimer / Math.max(0.01, boss.telegraphMax);
+      sy = 1 - 0.12 * u; sx = 1 + 0.08 * u; dy = 5 * u; rot = boss.attackDir * 0.07 * u;
+      dx = Math.sin(t * 40) * 1.2 * u;
+    }
+    if (m.leap > 0) {                                                               // 발동: 도약 + 할퀴기
+      const u = 1 - m.leap / 0.3, arc = Math.sin(u * Math.PI);
+      dy = -24 * arc; dx = boss.attackDir * 16 * arc; rot = boss.attackDir * 0.2 * (1 - u); sy = 1 + 0.08 * arc; sx = 1 - 0.05 * arc;
+    }
+    if (m.stiff > 0) { dx = (m.stiff * 60) % 2 < 1 ? 1 : -1; }                      // 경직 미세 떨림
+  } else if (boss.type === 'bomb_lord') {
+    const spd = boss.enraged ? 1.6 : 1;
+    rot = Math.sin(t * 1.6 * spd) * 0.05; dy = Math.sin(t * 2.2 * spd) * 4; dx = Math.sin(t * 1.1 * spd) * 3;
+    sy = 1 + Math.sin(t * 2.2 * spd + 1) * 0.02;
+    if (m.lunge > 0) {                                                              // 발사: 아래로 고개를 내리꽂으며 뱉음
+      const u = 1 - m.lunge / 0.3, k = Math.sin(u * Math.PI);
+      dy += 12 * k; rot += (boss.throwAnimDir || 0) * 0.12 * k; sx = 1 + 0.06 * k; sy = 1 + 0.06 * k;
+      dx += (boss.throwAnimDir || 0) * 8 * k;
+    }
+    if (boss.stunTimer > 0) dy -= 4;
+  }
+  // 부드럽게 따라감 (프레임과 무관한 지수 감쇠)
+  const a = 1 - Math.exp(-cfg.follow * dt);
+  m.dx += (dx - m.dx) * a; m.dy += (dy - m.dy) * a; m.rot += (rot - m.rot) * a;
+  m.sx += (sx - m.sx) * a; m.sy += (sy - m.sy) * a;
+}
+
+/** 렌더용 최종 자세 (목표 자세 + 피격 스프링) */
+function getBossPose() {
+  const m = boss.mot;
+  if (!m) return null;
+  return { dx: m.dx + m.x, dy: m.dy, rot: m.rot + m.r, sx: m.sx, sy: m.sy };
+}
+
 function dealBossDamage(dmg, dx, label, col) {
   boss.hp = Math.max(0, boss.hp - dmg);
   boss.whiteFlash = 3; boss.hurtShake = 6; boss.hitCount++;
+  bossMotionHit(dx, dmg / 1.5);
   const L = getBossLayout();
   const bx = W / 2, by = L.bossY;
   PixelFX.impact(bx + dx * 24, by + 16);
@@ -339,6 +450,7 @@ function reflectBomb(bomb, judge, judgeMult) {
   if (S.builds.lightning > 0 && boss.kickStreak % BOMB_LORD_CFG.lightningStreak === 0 && boss.hp > 0) {
     boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
     boss.whiteFlash = 4; boss.hurtShake = 6;
+    bossMotionHit(0, 2);
     boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
     PixelFX.lightningStrike(W / 2, L.faceY + 12, L.hudBottom);
     Lighting.addFlash(W / 2, L.faceY, 185, 2.1, 'cool', 0.08, false);
@@ -519,6 +631,7 @@ function handleBossInput(dx) {
 
 function updateBossFight(dt) {
   const L = getBossLayout();
+  updateBossMotion(dt);
   boss.timeLeft -= dt;
   if (boss.stunTimer > 0) boss.stunTimer = Math.max(0, boss.stunTimer - dt);
   if (boss.whiteFlash > 0) boss.whiteFlash--;
@@ -1046,7 +1159,7 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
 
   const bombSlot = resolveBossSpriteSlot('bomb_lord');
   const bossBottomOff = L.isPC ? 36 : 44;
-  let drewBombSprite = bombSlot >= 0 && drawSpriteFrame('boss', bombSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf, lit: wf }); // 이무기 본체 lit: false 유지 (피격 섬광만 라이팅)
+  let drewBombSprite = bombSlot >= 0 && drawWithPose(bx, by + bossBottomOff, getBossPose(), () => drawSpriteFrame('boss', bombSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf, lit: wf })); // 이무기 본체 lit: false 유지 (피격 섬광만 라이팅)
 
   // 외부 시트 미로드 시 프로시저럴 이무기 폴백
   if (!drewBombSprite) {
@@ -1204,7 +1317,7 @@ function renderBossArena() {
 
   if (boss.type === 'iron_giant') {
     const giantSlot = resolveBossSpriteSlot('iron_giant');
-    let drewGiant = giantSlot >= 0 && drawSpriteFrame('boss', giantSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf });
+    let drewGiant = giantSlot >= 0 && drawWithPose(bx, by + bossBottomOff, getBossPose(), () => drawSpriteFrame('boss', giantSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf }));
     if (!drewGiant) {
       const cracked = boss.armorStage >= 2 ? 1 : 0;
       const bakedGiant = bakeProceduralSprite(`proc_boss_iron_giant_${cracked}`, 68, 72, (pRect) => {
@@ -1275,7 +1388,7 @@ function renderBossArena() {
     const isG = boss.phase === 'GROGGY';
     const bc = wf ? PAL.flash : isG ? PAL.goldMid : PAL.goldDark;
     const slimeSlot = resolveBossSpriteSlot('slime_king');
-    let drewSlime = slimeSlot >= 0 && drawSpriteFrame('boss', slimeSlot, bx, by + bossBottomOff - 2, { w: L.bossSize, h: L.bossSize, whiteFlash: wf });
+    let drewSlime = slimeSlot >= 0 && drawWithPose(bx, by + bossBottomOff - 2, getBossPose(), () => drawSpriteFrame('boss', slimeSlot, bx, by + bossBottomOff - 2, { w: L.bossSize, h: L.bossSize, whiteFlash: wf }));
     if (!drewSlime) {
       const bakedSlime = bakeProceduralSprite(isG ? 'proc_boss_sangun_groggy' : 'proc_boss_sangun', 64, 60, (pRect) => {
         const bodyC = isG ? PAL.goldBright : PAL.goldMid;
@@ -1347,6 +1460,7 @@ function renderBossArena() {
   }
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
+  LightningDashFX.draw(ox, oy);
 
   // Boss HUD (Safe Area 상단 여백 + PC 480×360 컴팩트 바 대응)
   const ht = L.hudTop;
