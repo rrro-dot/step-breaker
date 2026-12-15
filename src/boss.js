@@ -14,7 +14,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { Lighting, bakeProceduralSprite, drawLitSprite } from './lighting.js';
-import { LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
+import { BulletImpactFX, CritHitFX, LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
 import { S, Sprites, clearPendingDir, drawFeverFrame, drawShieldShards, drawSpriteFrame, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
 
 function getBossLayout() {
@@ -396,6 +396,7 @@ function dealBossDamage(dmg, dx, label, col) {
   PixelFX.hitSpark(bx + dx * 24, by + 16, dmg >= 2.5);
   Lighting.addFlash(bx + dx * 24, by + 10, 160, 1.95, dmg >= 2.5 ? 'warm' : 'cool', 0.08, false);
   PixelFX.text(bx + (Math.random() - 0.5) * 60, by - 26, label, col, true);
+  if (boss.hp > 0) BulletImpactFX.spawnScreen(bx + dx * 24, by + 16, dx, { cool: boss.type === 'slime_king' });
 
   if (boss.type !== 'bomb_lord') {
     if (S.builds.vampKick > 0) boss.timeLeft = Math.min(boss.maxTime, boss.timeLeft + 0.18);
@@ -418,7 +419,7 @@ function dealBossDamage(dmg, dx, label, col) {
     boss.toadHurt = 0.2;
     boss.toadHurtFrame = dmg >= 2.5 ? TOAD_FRAME.blown : (boss.hitCount % 2 === 0 ? TOAD_FRAME.wince : TOAD_FRAME.flinch);
   }
-  if (boss.hp <= 0) finishBossStage('WIN');
+  if (boss.hp <= 0) finishBossStage('WIN', dx);
 }
 
 // ----- 이무기 여의주 불구슬 헬퍼 -----
@@ -470,6 +471,7 @@ function reflectBomb(bomb, judge, judgeMult) {
 
   PixelFX.crescentSlash(W / 2 + bomb.lane * 14, L.heroY - 32, bomb.lane, true);
   PixelFX.impact(bomb.x, bomb.y);
+  BulletImpactFX.spawnScreen(bomb.x, bomb.y, bomb.lane, { cool: effectiveGold });
   Lighting.addFlash(bomb.x, bomb.y, 135, 1.85, effectiveGold ? 'cool' : 'warm', 0.08, false);
 
   if (judge === 'PERFECT') {
@@ -922,7 +924,7 @@ function updateBossFight(dt) {
   if (boss.timeLeft <= 0 && boss.hp > 0) finishBossStage('ESCAPE');
 }
 
-function finishBossStage(result) {
+function finishBossStage(result, finishDir = 1) {
   const L = getBossLayout();
   S.state = 'BOSS_OUTRO';
   boss.outroResult = result;
@@ -931,6 +933,8 @@ function finishBossStage(result) {
   boss.queuedThrow = null;
   if (result === 'WIN') {
     S.bossKOs++; S.hitStopTimer = 0.25; S.cam.shake = 12; SFX.best(); flashBorder(PAL.goldMid, 0.45);
+    CritHitFX.spawn(W / 2, L.bossY, finishDir || S.player.dir || 1);
+    Lighting.addFlash(W / 2, L.bossY, 220, 2.2, 'warm', 0.14, false);
     PixelFX.burst(W / 2, L.bossY, 30, [PAL.flash, PAL.goldBright, PAL.redBright, PAL.blueBright], -2.8);
     showBanner('👑 BOSS KO!!', '시간 100% 완충 + 150G + 보스 스킬 상점!', PAL.goldMid, PAL.ink, 1.3);
   } else {
@@ -1639,6 +1643,7 @@ function renderBossArena() {
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
   LightningDashFX.draw(ox, oy);
+  BulletImpactFX.drawScreen(ox, oy);
 
   // Boss HUD (Safe Area 상단 여백 + PC 480×360 컴팩트 바 대응)
   const ht = L.hudTop;
