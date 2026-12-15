@@ -22,18 +22,24 @@ function getBossLayout() {
   const hudBottom = hudTop + hudH + 2;
   const floorY = isPC
     ? Math.round(H * 0.80) // PC 480×360: 하단 ~20% 지점 고정 (상단 보스 공간 확보)
-    : Math.round(H * (1 - VIEWPORT_CFG.playerBottomRatio)); // 모바일: 화면 하단에서 ~28% 지점
+    : Math.round(H * (1 - VIEWPORT_CFG.playerBottomRatio)); // 모바일: 화면 하단에서 ~27% 지점
   const heroY = floorY - 1;
   const arenaSpan = Math.max(180, floorY - hudBottom);
-  const bossY = Math.round(hudBottom + arenaSpan * (isPC ? 0.45 : 0.44));
-  const zoneY = floorY - (isPC ? 32 : 38);
-  const spawnY = bossY + 6;
-  const faceY = bossY - (isPC ? 16 : 22);
-  const bannerY = hudBottom + (isPC ? 6 : 30);
+  const bossY = Math.round(hudBottom + arenaSpan * (isPC ? 0.45 : 0.42));
+  const zoneY = floorY - (isPC ? 32 : 46);
+  const spawnY = bossY + (isPC ? 6 : 12);
+  const faceY = bossY - (isPC ? 16 : 24);
+  const bannerY = hudBottom + (isPC ? 6 : 24);
   const cutinH = isPC ? 88 : 112;
   const cutinY = Math.round(hudBottom + arenaSpan * 0.44 - cutinH / 2);
   const speedScale = Math.max(0.55, (zoneY - spawnY) / 143); // PC/모바일 높이 변화에도 불구슬 반응 시간 일정 유지
-  return { isPC, hudTop, hudH, hudBottom, floorY, heroY, bossY, zoneY, spawnY, faceY, bannerY, cutinH, cutinY, speedScale };
+  const heroScale = isPC ? 1.2 : 1.45;
+  const bossSize = isPC ? 116 : 136;
+  const lightScale = isPC ? 1.15 : 1.28;
+  return {
+    isPC, hudTop, hudH, hudBottom, floorY, heroY, bossY, zoneY, spawnY, faceY,
+    bannerY, cutinH, cutinY, speedScale, heroScale, bossSize, lightScale,
+  };
 }
 
 function resolveBossSpriteSlot(bossType) {
@@ -1039,7 +1045,8 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
   }
 
   const bombSlot = resolveBossSpriteSlot('bomb_lord');
-  let drewBombSprite = bombSlot >= 0 && drawSpriteFrame('boss', bombSlot, bx, by + 36, { scale: 2, whiteFlash: wf, lit: wf }); // 이무기 본체 lit: false 유지 (피격 섬광만 라이팅)
+  const bossBottomOff = L.isPC ? 36 : 44;
+  let drewBombSprite = bombSlot >= 0 && drawSpriteFrame('boss', bombSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf, lit: wf }); // 이무기 본체 lit: false 유지 (피격 섬광만 라이팅)
 
   // 외부 시트 미로드 시 프로시저럴 이무기 폴백
   if (!drewBombSprite) {
@@ -1108,21 +1115,59 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
   ctx.fillText(barText, W / 2, L.bannerY + 16);
 }
 
+function drawBossArenaBackdrop(L) {
+  // 보스 아레나 전폭·전고 풀블리드 단청 전각 야경 배경 (32색 PAL · 어두운 명도 대역으로 보스/플레이어 가독성 유지)
+  const skyMidY = Math.round(L.hudBottom + (L.floorY - L.hudBottom) * 0.44);
+  const skyLowY = Math.round(L.hudBottom + (L.floorY - L.hudBottom) * 0.78);
+  rect(0, 0, W, skyMidY, PAL.ink);
+  rect(0, skyMidY, W, skyLowY - skyMidY, PAL.night);
+  rect(0, skyLowY, W, Math.max(0, L.floorY - skyLowY), PAL.blueDark);
+  // 경계 2px 픽셀 체커 디더 (반투명 없이 자연스러운 단청 야경 그라데이션)
+  for (let x = 0; x < W; x += 4) {
+    rect(x, skyMidY - 2, 2, 2, PAL.night);
+    rect(x + 2, skyMidY, 2, 2, PAL.ink);
+    rect(x, skyLowY - 2, 2, 2, PAL.blueDark);
+    rect(x + 2, skyLowY, 2, 2, PAL.night);
+  }
+  // 좌우 전각 기둥 프레임 (전투 중앙 레인을 가리지 않는 양 끝 12px)
+  const pillarW = L.isPC ? 14 : 10;
+  const pTop = L.hudBottom;
+  const pH = Math.max(0, L.floorY - pTop);
+  for (const side of [0, 1]) {
+    const px = side === 0 ? 0 : W - pillarW;
+    rect(px, pTop, pillarW, pH, PAL.woodDark);
+    rect(px + (side === 0 ? pillarW - 3 : 1), pTop, 2, pH, PAL.redDark);
+    rect(px, pTop, pillarW, 6, PAL.stoneDark);
+    rect(px, pTop + 6, pillarW, 2, PAL.goldDark);
+    rect(px, L.floorY - 12, pillarW, 12, PAL.stoneDark);
+    rect(px, L.floorY - 14, pillarW, 2, PAL.goldDark);
+  }
+  // 바닥 전폭 석재 타일 + 금황 테두리
+  rect(0, L.floorY, W, H - L.floorY, PAL.blueDark);
+  for (let y = L.floorY + 12; y < H; y += 16) {
+    rect(0, y, W, 2, PAL.night);
+  }
+  for (let x = 24; x < W; x += 48) {
+    rect(x, L.floorY + 2, 2, H - L.floorY - 2, PAL.night);
+  }
+  rect(0, L.floorY - 2, W, 4, PAL.goldMid);
+  rect(0, L.floorY + 2, W, 2, PAL.goldDark);
+}
+
 function renderBossArena() {
   const L = getBossLayout();
   const ox = Math.round(S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
-  rect(0, 0, W, H, PAL.ink);
-  rect(0, L.floorY, W, H - L.floorY, PAL.blueDark);
-  rect(0, L.floorY - 2, W, 4, PAL.goldMid);
+  drawBossArenaBackdrop(L);
 
   const bx = W / 2 + ox + (boss.hurtShake > 0 ? (S.tickCount % 2 === 0 ? 4 : -4) : 0);
   const by = Math.round(boss.dropY) + oy;
   const wf = boss.whiteFlash > 0;
+  const bossBottomOff = L.isPC ? 36 : 44;
 
-  // 보스 아레나 실시간 2D 점광원 수집
-  Lighting.beginFrame();
+  // 보스 아레나 실시간 2D 점광원 수집 (확대된 아레나·보스·히어로 스케일에 맞춰 lightScale 반영)
+  Lighting.beginFrame(L.lightScale);
   if (boss.type === 'bomb_lord') {
     const flicker = ((S.tickCount >> 2) & 1) ? 0.18 : 0;
     Lighting.addLight(bx, by - 20, boss.enraged ? 185 : 135, (boss.enraged ? 1.45 : 0.92) + flicker, 'warm', 44);
@@ -1159,7 +1204,7 @@ function renderBossArena() {
 
   if (boss.type === 'iron_giant') {
     const giantSlot = resolveBossSpriteSlot('iron_giant');
-    let drewGiant = giantSlot >= 0 && drawSpriteFrame('boss', giantSlot, bx, by + 36, { scale: 2, whiteFlash: wf });
+    let drewGiant = giantSlot >= 0 && drawSpriteFrame('boss', giantSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf });
     if (!drewGiant) {
       const cracked = boss.armorStage >= 2 ? 1 : 0;
       const bakedGiant = bakeProceduralSprite(`proc_boss_iron_giant_${cracked}`, 68, 72, (pRect) => {
@@ -1171,7 +1216,7 @@ function renderBossArena() {
         pRect(27, 9, 4, 2, PAL.redMid);
         pRect(37, 9, 4, 2, PAL.redMid);
       });
-      drewGiant = drawLitSprite(bakedGiant, bx, by + 36, { scale: 2, whiteFlash: wf });
+      drewGiant = drawLitSprite(bakedGiant, bx, by + bossBottomOff, { scale: 2, whiteFlash: wf });
     } else if (wf) {
       rect(bx - 52, by - 34, 104, 8, PAL.flash);
       rect(bx - 6, by - 76, 12, 92, PAL.flash);
@@ -1230,7 +1275,7 @@ function renderBossArena() {
     const isG = boss.phase === 'GROGGY';
     const bc = wf ? PAL.flash : isG ? PAL.goldMid : PAL.goldDark;
     const slimeSlot = resolveBossSpriteSlot('slime_king');
-    let drewSlime = slimeSlot >= 0 && drawSpriteFrame('boss', slimeSlot, bx, by + 34, { scale: 2, whiteFlash: wf });
+    let drewSlime = slimeSlot >= 0 && drawSpriteFrame('boss', slimeSlot, bx, by + bossBottomOff - 2, { w: L.bossSize, h: L.bossSize, whiteFlash: wf });
     if (!drewSlime) {
       const bakedSlime = bakeProceduralSprite(isG ? 'proc_boss_sangun_groggy' : 'proc_boss_sangun', 64, 60, (pRect) => {
         const bodyC = isG ? PAL.goldBright : PAL.goldMid;
@@ -1240,7 +1285,7 @@ function renderBossArena() {
         pRect(19, 30, 6, 6, PAL.ink);
         pRect(39, 30, 6, 6, PAL.ink);
       });
-      drewSlime = drawLitSprite(bakedSlime, bx, by + 34, { scale: 2, whiteFlash: wf });
+      drewSlime = drawLitSprite(bakedSlime, bx, by + bossBottomOff - 2, { scale: 2, whiteFlash: wf });
     } else if (wf) {
       rect(bx - 48, by - 28, 96, 8, PAL.flash);
       rect(bx - 6, by - 68, 12, 84, PAL.flash);
@@ -1291,10 +1336,10 @@ function renderBossArena() {
   }
 
   if (boss.lightningBoltTimer > 0) rect(bx - 10, L.hudBottom, 20, Math.max(40, by - L.hudBottom + 24), PAL.blueBright);
-  drawRaymanHero(W / 2 + ox, L.heroY + oy);
+  drawRaymanHero(W / 2 + ox, L.heroY + oy, L.heroScale);
   if (boss.stunTimer > 0) {
     const sx = W / 2 + ox + (S.tickCount % 4 < 2 ? -3 : 3);
-    const stunY = L.heroY - 52 + oy;
+    const stunY = L.heroY - Math.round(52 * L.heroScale) + oy;
     rect(sx - 26, stunY, 52, 14, PAL.ink);
     rect(sx - 24, stunY + 2, 48, 10, PAL.redMid);
     ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
