@@ -1,5 +1,5 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
-import { H, PAL, VIEW, W, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
+import { H, MIN_H, MOBILE_W_MAX, PAL, VIEW, W, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -360,7 +360,10 @@ function getActiveStepY() {
 }
 
 function getWorldZoom() {
-  return VIEW.isPC ? (VIEWPORT_CFG.pcZoom || 1.5) : (VIEWPORT_CFG.mobileZoom || 1.5);
+  if (VIEW.isPC) return VIEWPORT_CFG.pcZoom || 1.5;
+  // 세로 모드가 폴드·세로 태블릿에서 폭 360→600으로 넓어지면 도사·계단이 상대적으로 작아지지 않게 줌도 완만히 키움 (√ 비례, 최대 1.4배)
+  const widen = Math.min(1.4, Math.max(1, Math.sqrt(W / 360)));
+  return (VIEWPORT_CFG.mobileZoom || 1.5) * widen;
 }
 
 function createStair(idx) {
@@ -1871,7 +1874,8 @@ function drawBreakHUD() {
 }
 
 function drawPCKeyGuide() {
-  if (!VIEW.isPC) return;
+  // PC 모드에서도 하단 DOM 조작 버튼(◀ · ⚡ · ▶)이 항상 보이므로 캔버스 키 가이드는 그리지 않음 (버튼에 키 안내 포함)
+  if (!VIEW.isPC || VIEWPORT_CFG.pcCanvasKeyGuide !== true) return;
   const y = H - 20;
   // 좌하단: 초소형 키보드 이동/공격 가이드
   rect(8, y, 108, 14, PAL.void);
@@ -2326,6 +2330,7 @@ function loop(ts) {
 // 가로(PC 480×360 4:3 정수 배율) / 세로(모바일·태블릿 Flex Column 360×Adaptive H) 자동 전환 동기화
 // ---------------------------------------------------------------------
 let _panelAutoCollapsed = false;
+let _viewportModeInit = false;
 
 function readSafeAreaInsets() {
   let top = 0, bottom = 0;
@@ -2345,7 +2350,8 @@ function syncViewport() {
   const prevIsPC = VIEW.isPC;
   const winW = (typeof window !== 'undefined' && window.innerWidth) || 360;
   const winH = (typeof window !== 'undefined' && window.innerHeight) || 800;
-  const mode = detectViewportMode(winW, winH);
+  const mode = detectViewportMode(winW, winH, _viewportModeInit ? VIEW.mode : null);
+  _viewportModeInit = true;
   const isPC = mode === 'pc';
 
   try {
@@ -2392,7 +2398,8 @@ function syncViewport() {
     } catch (e) {}
 
     const estCanvasH = Math.max(200, availH - ctrlH);
-    const maxPortraitW = Math.floor(estCanvasH * (VIEWPORT_CFG.logicalWidth / VIEWPORT_CFG.minHeight));
+    // 세로 모드 논리 폭은 360~600 가변(palette.js computeMobileLogicalSize) → 캐비닛 최대 폭도 MOBILE_W_MAX:640 비율까지 허용
+    const maxPortraitW = Math.floor(estCanvasH * (MOBILE_W_MAX / MIN_H));
     if (cabinetEl && cabinetEl.style) {
       if (availW > maxPortraitW + 1) {
         const nextW = `${maxPortraitW}px`;
@@ -2441,10 +2448,17 @@ try {
     syncViewport();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncViewport());
   };
-  window.addEventListener('resize', () => { syncViewport(); });
-  window.addEventListener('orientationchange', scheduleSync);
+  // 리사이즈·회전·주소창 변화: 즉시 1회 + 다음 프레임 1회 + 레이아웃 안정 후(180ms) 1회 → 중간 크기로 찌그러진 채 남지 않게
+  let settleTimer = 0;
+  const scheduleSettled = () => {
+    scheduleSync();
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => { settleTimer = 0; syncViewport(); }, 180);
+  };
+  window.addEventListener('resize', scheduleSettled);
+  window.addEventListener('orientationchange', scheduleSettled);
   if (typeof window !== 'undefined' && window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
-    window.visualViewport.addEventListener('resize', () => { syncViewport(); });
+    window.visualViewport.addEventListener('resize', scheduleSettled);
   }
 } catch (e) {}
 

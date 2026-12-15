@@ -307,7 +307,16 @@
       overflow: hidden; text-overflow: ellipsis;
     }
     body.mode-pc .workspace { align-items: center; justify-content: center; }
-    body.mode-pc .controls-row { display: none !important; }
+    /* 가로(PC) 모드에서도 조작 버튼을 숨기지 않음: 캔버스 하단 모서리에 겹쳐 고정 (◀ 왼쪽 · ⚡ · 오른쪽 ▶) */
+    body.mode-pc .controls-row {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+      grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) minmax(96px, 150px);
+      gap: 8px; padding: 0 10px 10px; background: none; border-top: 0; pointer-events: none;
+    }
+    body.mode-pc .controls-row > * { pointer-events: auto; }
+    body.mode-pc .controls-row .btn-dir { padding: 8px 6px; }
+    body.mode-pc .controls-row .btn-dir-main { font-size: 13px; }
+    body.mode-pc .controls-row .btn-lightning { justify-self: center; width: 64px; }
     body.mode-pc .overlay { padding: 16px 24px; }
     body.mode-pc .kick-tip-pill,
     body.mode-pc .trait-section,
