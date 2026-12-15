@@ -61,3 +61,11 @@ Do not change the character design between cells. Do not add any other character
    ```
    → 마젠타 배경 제거 → 칸마다 발끝 정렬(같은 배율) → 96×96 칸으로 BOX 축소 → 32색 단색화 → `assets/sprites/hero_sheet.png` + `manifest.json`(res 2)
 3. 변환 후 손질: 갓 금테 1px, 눈 2px, 외곽선 끊긴 곳만 도트 툴로 보정 (96×96 원본 기준)
+
+## 4. 생성 기록
+
+- 2026-12-15 · Higgsfield **Nano Banana 3** (3:2, 2k, PNG, background `transparent`, thinking `high`) · 2장 생성 중 A안 채택
+  - 투명 배경 옵션을 쓰면 마젠타 크로마 없이 바로 변환 가능: `python3 tools/quantize_sprites.py --align-feet`
+  - 결과: `assets/sprites/hero_sheet.png` (288×192, 3×2 @ 96×96, res 2, 32색 중 25색 사용)
+  - 원본 job: `eb374dd7-0ed8-4c83-bb7e-25ec875c5cff` (B안: `e26fd566-cab4-4170-9229-4c2d8382c749`)
+  - 남은 손질: 갓 테두리 외곽선 끊김(점선), 금테 1px 연결
