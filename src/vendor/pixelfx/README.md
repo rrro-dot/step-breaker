@@ -9,6 +9,7 @@
 - `fx/lightning/electrified.js` 충전 완료 전기 아우라
 - `fx/lightning/_lib.js` 번개 공용 함수
 - `fx/impacts/bullet-impact.js` 적·보스 피격 타격 이펙트
+- `fx/impacts/crit-hit.js` 보스 막타 전용 크리티컬 이펙트
 - `fx/impacts/_lib.js` 타격 이펙트 공용 함수
 
 업데이트: 원본 저장소에서 같은 경로의 파일을 덮어쓰고 `VERSION`을 갱신.

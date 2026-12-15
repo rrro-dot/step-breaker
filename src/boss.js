@@ -14,7 +14,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { Lighting, bakeProceduralSprite, drawLitSprite } from './lighting.js';
-import { BulletImpactFX, LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
+import { BulletImpactFX, CritHitFX, LightningDashFX, PixelFX, drawBannerAndBorder, drawRaymanHero, drawWithPose } from './pixelfx.js';
 import { S, Sprites, clearPendingDir, drawFeverFrame, drawShieldShards, drawSpriteFrame, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
 
 function getBossLayout() {
@@ -465,7 +465,9 @@ function dealBossDamage(dmg, dx, label, col) {
   const bx = W / 2, by = L.bossY;
   PixelFX.impact(bx + dx * 24, by + 16);
   PixelFX.hitSpark(bx + dx * 24, by + 16, dmg >= 2.5);
-  BulletImpactFX.spawnScreen(bx + dx * 24, by + 16, dx, { cool: boss.type === 'haetae' || boss.type === 'gumiho' });
+  if (boss.hp > 0) {
+    BulletImpactFX.spawnScreen(bx + dx * 24, by + 16, dx, { cool: boss.type === 'haetae' || boss.type === 'gumiho' });
+  }
   if (boss.type === 'golden_toad') PixelFX.coinBurst(bx + dx * 20, by + 12, dx, dmg >= 2.5);
   Lighting.addFlash(bx + dx * 24, by + 10, 160, 1.95, (boss.type === 'golden_toad' || dmg >= 2.5) ? 'warm' : 'cool', 0.08, false);
   PixelFX.text(bx + (Math.random() - 0.5) * 60, by - 26, label, col, true);
@@ -486,7 +488,7 @@ function dealBossDamage(dmg, dx, label, col) {
     else if (boss.armorStage === 1 && r < 0.30) { boss.armorStage = 2; SFX.clang(); PixelFX.fireClubBurst(bx, by, -dx); Lighting.addFlash(bx, by, 170, 2.0, 'warm', 0.08, false); }
   }
   if (boss.type === 'bomb_lord') checkBombLordEnrage();
-  if (boss.hp <= 0) finishBossStage('WIN');
+  if (boss.hp <= 0) finishBossStage('WIN', dx);
 }
 
 // ----- 이무기 여의주 불구슬 헬퍼 -----
@@ -1050,7 +1052,7 @@ function updateBossFight(dt) {
   if (boss.timeLeft <= 0 && boss.hp > 0) finishBossStage('ESCAPE');
 }
 
-function finishBossStage(result) {
+function finishBossStage(result, finishDir = 1) {
   const L = getBossLayout();
   S.state = 'BOSS_OUTRO';
   boss.outroResult = result;
@@ -1059,6 +1061,8 @@ function finishBossStage(result) {
   boss.queuedThrow = null;
   if (result === 'WIN') {
     S.bossKOs++; S.hitStopTimer = 0.25; S.cam.shake = 12; SFX.best(); flashBorder(PAL.goldMid, 0.45);
+    CritHitFX.spawn(W / 2, L.bossY, finishDir || S.player.dir || 1);
+    Lighting.addFlash(W / 2, L.bossY, 220, 2.2, 'warm', 0.14, false);
     PixelFX.burst(W / 2, L.bossY, 30, [PAL.flash, PAL.goldBright, PAL.redBright, PAL.blueBright], -2.8);
     showBanner('👑 BOSS KO!!', '시간 100% 완충 + 150G + 보스 스킬 상점!', PAL.goldMid, PAL.ink, 1.3);
   } else {

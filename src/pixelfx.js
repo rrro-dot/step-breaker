@@ -8,6 +8,7 @@ import * as thunderclapFx from './vendor/pixelfx/fx/lightning/thunderclap.js';
 import * as lightningStrikeFx from './vendor/pixelfx/fx/lightning/lightning-strike.js';
 import * as electrifiedFx from './vendor/pixelfx/fx/lightning/electrified.js';
 import * as bulletImpact from './vendor/pixelfx/fx/impacts/bullet-impact.js';
+import * as critHit from './vendor/pixelfx/fx/impacts/crit-hit.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -741,8 +742,8 @@ const LightningDashFX = {
 };
 
 // =====================================================================
-// 13-C. BULLET IMPACT FX — pixelfx/fx/impacts/bullet-impact (320×180 공용 프레임)
-//   · createFrame(320, 180) 1장 재사용 + 타격마다 createFx(bulletImpact, { x, y }) 생성
+// 13-C. IMPACT FX — pixelfx/fx/impacts/bullet-impact & crit-hit (320×180 공용 프레임)
+//   · createFrame(320, 180) 1장 재사용 + 일반 피격 createFx(bulletImpact, { x, y }) / 보스 막타 createFx(critHit, { x, y })
 //   · 60Hz 고정 스텝 fx.update(dt) 및 fx.done() 완료 인스턴스 자동 정리
 //   · 렌더 시 fx.draw(frame) → composite(frame, imageData.data, null) → 이진 알파·32색 PAL 스냅 → drawImage
 //   · 활성 목록은 S.bulletImpacts 공유 상태로 관리하고 각 anchor를 forEachInterpObject()에 등록해 120Hz 보간
@@ -751,8 +752,11 @@ const IMPACT_FX_W = 320;
 const IMPACT_FX_H = 180;
 const IMPACT_MAX = 12;
 const IMPACT_HEIGHT = 18;
+const IMPACT_CRIT_HEIGHT = 24;
+const IMPACT_SCREEN_CY_RATIO = 0.47;
 const PFX_IMPACT_WARM = () => [PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
 const PFX_IMPACT_COOL = () => [PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.goldMid, PAL.goldBright, PAL.flash];
+const PFX_CRIT_PAL = () => [PAL.ink, PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
 
 function ensureImpactList() {
   if (!Array.isArray(S.bulletImpacts)) S.bulletImpacts = [];
@@ -815,22 +819,32 @@ const BulletImpactFX = {
   _push(space, anchorX, anchorY, fxX, fxY, dx = 1, opts = {}) {
     const list = ensureImpactList();
     while (list.length >= IMPACT_MAX) list.shift();
-    const height = typeof opts.height === 'number' ? opts.height : IMPACT_HEIGHT;
-    const palette = opts.cool ? PFX_IMPACT_COOL() : PFX_IMPACT_WARM();
-    const stone = opts.cool ? PAL.stoneLight : PAL.stoneMid;
+    const isCrit = opts.kind === 'crit';
+    const height = typeof opts.height === 'number' ? opts.height : (isCrit ? IMPACT_CRIT_HEIGHT : IMPACT_HEIGHT);
     const flip = dx < 0;
     const seed = ((S.tickCount * 13 + this.seedSeq++) & 4095) + 1;
-    const fx = createFx(bulletImpact, {
-      x: fxX,
-      y: fxY + height,
-      flip,
-      height,
-      palette,
-      stone,
-      seed,
-    });
+    const fx = isCrit
+      ? createFx(critHit, {
+        x: fxX,
+        y: fxY + height,
+        flip,
+        height,
+        aim: 0.12,
+        palette: PFX_CRIT_PAL(),
+        seed,
+      })
+      : createFx(bulletImpact, {
+        x: fxX,
+        y: fxY + height,
+        flip,
+        height,
+        palette: opts.cool ? PFX_IMPACT_COOL() : PFX_IMPACT_WARM(),
+        stone: opts.cool ? PAL.stoneLight : PAL.stoneMid,
+        seed,
+      });
     const entry = {
       fx,
+      kind: isCrit ? 'crit' : 'bullet',
       space,
       height,
       anchor: { x: anchorX, y: anchorY, prevX: anchorX, prevY: anchorY },
@@ -839,11 +853,18 @@ const BulletImpactFX = {
     return entry;
   },
 
-  /** 보스 아레나 등 논리 화면 좌표 (sx, sy) 피격 시 320×180 좌표 변환 후 생성 */
+  /** 보스 아레나 등 논리 화면 좌표 (sx, sy) 일반 피격 시 320×180 좌표 변환 후 생성 */
   spawnScreen(sx, sy, dx = 1, opts = {}) {
-    const vp = this.getViewportRect(H * 0.52);
+    const vp = this.getViewportRect(H * IMPACT_SCREEN_CY_RATIO);
     const pt = this.toEffectCoords(sx, sy, vp);
     return this._push('screen', sx, sy, pt.x, pt.y, dx, opts);
+  },
+
+  /** 보스 막타(HP 0 처치) 전용 crit-hit 이펙트: 보스 좌표를 320×180 좌표로 변환해 생성 */
+  spawnCrit(sx, sy, dx = 1, opts = {}) {
+    const vp = this.getViewportRect(H * IMPACT_SCREEN_CY_RATIO);
+    const pt = this.toEffectCoords(sx, sy, vp);
+    return this._push('screen', sx, sy, pt.x, pt.y, dx, { ...opts, kind: 'crit' });
   },
 
   /** 계단 등반 월드 좌표 (wx, wy) 적 피격 시 320×180 좌표 변환 후 생성 */
@@ -900,8 +921,8 @@ const BulletImpactFX = {
     ctx.restore();
   },
 
-  /** 보스 아레나 화면 공간 타격 이펙트 렌더 */
-  drawScreen(ox = 0, oy = 0, centerY = H * 0.52) {
+  /** 보스 아레나 화면 공간 타격·막타 이펙트 렌더 */
+  drawScreen(ox = 0, oy = 0, centerY = H * IMPACT_SCREEN_CY_RATIO) {
     const list = S.bulletImpacts;
     if (!Array.isArray(list) || list.length === 0) return;
     let drawn = false;
@@ -942,6 +963,14 @@ const BulletImpactFX = {
   clear() {
     if (Array.isArray(S.bulletImpacts)) S.bulletImpacts.length = 0;
   },
+};
+
+/** 보스 막타(HP 0 처치) 전용 crit-hit 이펙트 핸들 (BulletImpactFX 320×180 공용 프레임 사용) */
+const CritHitFX = {
+  spawn(sx, sy, dx = 1, opts = {}) { return BulletImpactFX.spawnCrit(sx, sy, dx, opts); },
+  update(dt = PFX_STEP) { BulletImpactFX.update(dt); },
+  draw(ox = 0, oy = 0) { BulletImpactFX.drawScreen(ox, oy); },
+  clear() { BulletImpactFX.clear(); },
 };
 
 
@@ -1711,4 +1740,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { BulletImpactFX, LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { BulletImpactFX, CritHitFX, LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
