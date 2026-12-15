@@ -1597,6 +1597,18 @@ function drawBossDungeonArch(s, ox, oy) {
   const sy = Math.round(oy + s.y);
   const f = (S.tickCount >> 3) & 1; // 2프레임 교차 횃불 점멸
 
+  // 홍살문 스프라이트 (논리 128×128, 원화 색 유지) + 양쪽 청사초롱 난색 광원. 시트가 없으면 아래 procedural 아치
+  if (drawSpriteFrame('gate', 0, sx, sy + 4, { lit: false })) {
+    rect(sx - 16, sy - 8, 32, 10, PAL.redDark);
+    rect(sx - 11, sy - 8, 22, 10, PAL.redMid);
+    rect(sx - 16, sy - 8, 2, 10, PAL.goldMid);
+    rect(sx + 14, sy - 8, 2, 10, PAL.goldMid);
+    for (const side of [-1, 1]) {
+      Lighting.addLight(sx + side * 52, sy - 48, 120, f === (side === -1 ? 0 : 1) ? 1.35 : 1.15, 'warm', 30);
+    }
+    return;
+  }
+
   // 아치 외곽 윤곽 (#0f0c1d) — 계단·플레이어 뒤쪽 배경 레이어에 배치
   rect(sx - 44, sy - 64, 88, 68, PAL.void);
   rect(sx - 38, sy - 72, 76, 10, PAL.void);

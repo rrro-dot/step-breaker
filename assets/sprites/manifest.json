@@ -105,6 +105,22 @@
       "frameW": 960,
       "frameH": 632,
       "res": 2
+    },
+    "gate": {
+      "src": "./assets/sprites/gate.png",
+      "cols": 1,
+      "rows": 1,
+      "frameW": 256,
+      "frameH": 256,
+      "res": 2
+    },
+    "tiles": {
+      "src": "./assets/sprites/tiles_sheet.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 88,
+      "frameH": 32,
+      "res": 2
     }
   }
 }
