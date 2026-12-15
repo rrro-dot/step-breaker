@@ -1,15 +1,17 @@
-// pixelfx.js — 프로시저럴 이펙트 + 배경·계단·레이맨 히어로·적 렌더러
+// pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
 import { H, PAL, W, ctx, rect } from './palette.js';
-import { S } from './game.js';
+import { S, drawSpriteFrame } from './game.js';
 
 // =====================================================================
-// 4. PROCEDURAL PIXELFX SYSTEM (ZERO EXTERNAL ASSETS)
+// 4. PROCEDURAL PIXELFX SYSTEM (PAL 20-COLOR OPAQUE RECT OVERLAYS)
 // =====================================================================
 const PixelFX = {
   particles: [],
   rings: [],
   smears: [],
   impacts: [],
+  sparks: [],
+  bolts: [],
   texts: [],
   projectiles: [],
 
@@ -18,6 +20,8 @@ const PixelFX = {
     this.rings.length = 0;
     this.smears.length = 0;
     this.impacts.length = 0;
+    this.sparks.length = 0;
+    this.bolts.length = 0;
     this.texts.length = 0;
     this.projectiles.length = 0;
   },
@@ -43,6 +47,28 @@ const PixelFX = {
       size: Math.random() < 0.5 ? 3 : 2, life, maxLife: life,
       colors: [PAL.white, PAL.goldHi, PAL.cyanMid], grav: 0.04,
     });
+  },
+  hitSpark(x, y, heavy = false) {
+    const count = heavy ? 10 : 6;
+    const cols = heavy
+      ? [PAL.white, PAL.goldHi, PAL.flameHi, PAL.flameMid]
+      : [PAL.white, PAL.goldHi, PAL.cyanMid];
+    for (let i = 0; i < count; i++) {
+      const ang = (i * Math.PI * 2) / count + (Math.random() - 0.5) * 0.45;
+      const spd = (heavy ? 3.2 : 2.2) + Math.random() * 2.4;
+      const maxLife = (heavy ? 11 : 8) + Math.floor(Math.random() * 4);
+      this.sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        dx: Math.cos(ang),
+        dy: Math.sin(ang),
+        len: heavy ? 7 : 5,
+        life: maxLife,
+        maxLife,
+        colors: cols,
+      });
+    }
   },
   smoke(x, y) {
     const life = 16 + Math.floor(Math.random() * 10);
@@ -70,22 +96,53 @@ const PixelFX = {
   ring(x, y, maxR, colors) {
     this.rings.push({ x, y, r: 8, maxR, colors, life: 16, maxLife: 16 });
   },
+  crescentSlash(x, y, dir, isKick = false) {
+    this.smears.push({ x, y, dir: dir >= 0 ? 1 : -1, isKick: !!isKick, life: 6, maxLife: 6 });
+  },
   smear(x, y, dir, isKick) {
-    this.smears.push({ x, y, dir, isKick, life: 5 });
+    this.crescentSlash(x, y, dir, isKick);
   },
   impact(x, y) {
-    this.impacts.push({ x, y, life: 5 });
+    this.impacts.push({ x, y, life: 6, maxLife: 6 });
+    this.hitSpark(x, y, false);
   },
   text(x, y, str, color, big = false) {
     this.texts.push({ x, y, str, color, big, life: big ? 38 : 32 });
   },
-  armorShatter(x, y, dir) {
-    for (let i = 0; i < 5; i++) {
+  shieldBreakDebris(x, y, dir) {
+    const d = dir >= 0 ? 1 : -1;
+    for (let i = 0; i < 7; i++) {
+      const spread = (i - 3) * 0.65;
       this.projectiles.push({
-        x, y: y - 14, vx: dir * (2.4 + Math.random() * 2.6) + (Math.random() - 0.5) * 2,
-        vy: -3.2 - Math.random() * 2.4, rot: i % 4, kind: 'shard', life: 30,
+        x: x + (Math.random() - 0.5) * 10,
+        y: y - 14 + (Math.random() - 0.5) * 8,
+        vx: d * (2.2 + Math.random() * 3.0) + spread,
+        vy: -3.6 - Math.random() * 2.8,
+        rot: i % 4,
+        kind: 'shield_frag',
+        accent: i % 2 === 0 ? PAL.cyanMid : PAL.goldMid,
+        life: 32 + Math.floor(Math.random() * 8),
       });
     }
+    this.hitSpark(x, y - 14, true);
+    this.ring(x, y - 14, 38, [PAL.white, PAL.cyanMid]);
+  },
+  armorShatter(x, y, dir) {
+    this.shieldBreakDebris(x, y, dir);
+  },
+  lightningStrike(x, y, topY = y - 280) {
+    const segCount = 8;
+    const offsets = [];
+    for (let i = 0; i <= segCount; i++) {
+      if (i === 0 || i === segCount) offsets.push(0);
+      else offsets.push((i % 2 === 1 ? -1 : 1) * (10 + Math.floor(Math.random() * 14)));
+    }
+    const forks = [
+      { seg: 2, dir: -1, len: 24 + Math.floor(Math.random() * 16) },
+      { seg: 5, dir: 1, len: 20 + Math.floor(Math.random() * 16) },
+    ];
+    this.bolts.push({ x, y, topY, offsets, forks, life: 12, maxLife: 12 });
+    this.hitSpark(x, y - 6, true);
   },
   flyEnemy(x, y, dir, kind) {
     this.projectiles.push({
@@ -120,6 +177,15 @@ const PixelFX = {
       p.x += p.vx; p.y += p.vy; p.vy += (p.grav !== undefined ? p.grav : 0.18); p.life--;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const sp = this.sparks[i];
+      sp.x += sp.vx; sp.y += sp.vy;
+      sp.vx *= 0.86; sp.vy *= 0.86;
+      if (--sp.life <= 0) this.sparks.splice(i, 1);
+    }
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      if (--this.bolts[i].life <= 0) this.bolts.splice(i, 1);
+    }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.r += (r.maxR - r.r) * 0.25; r.life--;
@@ -148,26 +214,147 @@ const PixelFX = {
       ctx.strokeStyle = c; ctx.lineWidth = 3;
       ctx.strokeRect(Math.round(ox + r.x - r.r), Math.round(oy + r.y - r.r), Math.round(r.r * 2), Math.round(r.r * 2));
     });
+
+    // 지그재그 번개 돌진 낙뢰 (PAL 20색 불투명 사각형 계단 스트로브)
+    this.bolts.forEach((b) => {
+      const bx = Math.round(ox + b.x);
+      const y0 = Math.round(oy + b.topY);
+      const y1 = Math.round(oy + b.y);
+      const segs = b.offsets.length - 1;
+      const segH = Math.max(8, Math.round((y1 - y0) / segs));
+      const ratio = b.life / b.maxLife;
+      const outerW = ratio > 0.65 ? 14 : (ratio > 0.3 ? 10 : 6);
+      const coreW = Math.max(2, outerW - 6);
+      const outerCol = (b.life & 1) ? PAL.cyanMid : PAL.goldMid;
+      const coreCol = (b.life & 1) ? PAL.white : PAL.goldHi;
+
+      for (let i = 0; i < segs; i++) {
+        const sx0 = bx + b.offsets[i];
+        const sx1 = bx + b.offsets[i + 1];
+        const sy0 = y0 + i * segH;
+        const midY = sy0 + Math.floor(segH / 2);
+        // 수직 상단 세그먼트
+        rect(sx0 - Math.floor(outerW / 2) - 2, sy0, outerW + 4, Math.floor(segH / 2) + 2, PAL.void);
+        rect(sx0 - Math.floor(outerW / 2), sy0, outerW, Math.floor(segH / 2) + 2, outerCol);
+        rect(sx0 - Math.floor(coreW / 2), sy0, coreW, Math.floor(segH / 2) + 2, coreCol);
+        // 지그재그 수평 꺾임 브릿지
+        const minX = Math.min(sx0, sx1);
+        const spanW = Math.abs(sx1 - sx0) + outerW;
+        rect(minX - Math.floor(outerW / 2) - 2, midY - 3, spanW + 4, 8, PAL.void);
+        rect(minX - Math.floor(outerW / 2), midY - 2, spanW, 6, outerCol);
+        rect(minX - Math.floor(coreW / 2), midY - 1, Math.abs(sx1 - sx0) + coreW, 4, coreCol);
+        // 수직 하단 세그먼트
+        rect(sx1 - Math.floor(outerW / 2) - 2, midY, outerW + 4, segH - Math.floor(segH / 2) + 2, PAL.void);
+        rect(sx1 - Math.floor(outerW / 2), midY, outerW, segH - Math.floor(segH / 2) + 2, outerCol);
+        rect(sx1 - Math.floor(coreW / 2), midY, coreW, segH - Math.floor(segH / 2) + 2, coreCol);
+      }
+      // 분기 낙뢰 가지
+      if (ratio > 0.35 && b.forks) {
+        b.forks.forEach((fk) => {
+          const fx = bx + (b.offsets[fk.seg] || 0);
+          const fy = y0 + fk.seg * segH;
+          const step = Math.floor(fk.len / 3);
+          for (let k = 0; k < 3; k++) {
+            const kx = fx + fk.dir * k * step;
+            const ky = fy + k * 8;
+            rect(kx, ky, step + 2, 4, outerCol);
+            rect(kx + fk.dir * 2, ky + 1, Math.max(2, step - 2), 2, PAL.white);
+          }
+        });
+      }
+      // 지면 착탄 다이아몬드 섬광
+      const gw = ratio > 0.5 ? 26 : 16;
+      rect(bx - Math.floor(gw / 2), y1 - 4, gw, 8, outerCol);
+      rect(bx - Math.floor(gw / 3), y1 - 8, Math.floor((gw * 2) / 3), 16, coreCol);
+      rect(bx - 4, y1 - 4, 8, 8, PAL.white);
+    });
+
+    // 초승달 베기 잔상 (PAL 20색 불투명 픽셀 아크 애니메이션)
     this.smears.forEach((s) => {
-      const sx = ox + s.x, sy = oy + s.y;
-      if (s.isKick) {
-        rect(sx + s.dir * 8, sy - 14, 14, 6, PAL.white);
-        rect(sx + s.dir * 16, sy - 8, 12, 10, PAL.goldHi);
-        rect(sx + s.dir * 10, sy + 2, 10, 6, PAL.flameMid);
-      } else {
-        rect(sx + s.dir * 8, sy - 6, 22, 8, PAL.white);
-        rect(sx + s.dir * 14, sy - 4, 16, 4, PAL.goldHi);
+      const d = s.dir;
+      const age = (s.maxLife || 6) - s.life; // 0..5
+      const sx = Math.round(ox + s.x + d * age * 2);
+      const sy = Math.round(oy + s.y);
+      const trailCol = s.isKick ? PAL.flameMid : PAL.cyanMid;
+      const midCol = s.isKick ? PAL.goldHi : PAL.goldHi;
+      const leadCol = s.life > 3 ? PAL.white : midCol;
+      const thick = s.life > 4 ? 6 : (s.life > 2 ? 4 : 2);
+      const arcPts = s.isKick
+        ? [
+          { dx: 2, dy: -22, w: 12, h: 4 },
+          { dx: 10, dy: -16, w: 12, h: 6 },
+          { dx: 16, dy: -8, w: 10, h: 8 },
+          { dx: 16, dy: 0, w: 10, h: 8 },
+          { dx: 10, dy: 8, w: 12, h: 6 },
+          { dx: 2, dy: 14, w: 12, h: 4 },
+        ]
+        : [
+          { dx: 4, dy: -16, w: 10, h: 4 },
+          { dx: 12, dy: -10, w: 10, h: 6 },
+          { dx: 16, dy: -3, w: 10, h: 8 },
+          { dx: 12, dy: 5, w: 10, h: 6 },
+          { dx: 4, dy: 11, w: 10, h: 4 },
+        ];
+      arcPts.forEach((pt, idx) => {
+        const px = d === 1 ? sx + pt.dx : sx - pt.dx - pt.w;
+        const py = sy + pt.dy;
+        // 외곽 트레일 잔상
+        const tx = d === 1 ? px - 4 : px + 4;
+        rect(tx, py, pt.w, pt.h, trailCol);
+        // 중앙 밝은 호
+        rect(px, py, Math.max(4, pt.w - 2), pt.h, midCol);
+        // 날카로운 흰색 선단 에지
+        const ex = d === 1 ? px + pt.w - thick : px;
+        if (idx > 0 && idx < arcPts.length - 1) {
+          rect(ex, py, thick, pt.h, leadCol);
+        }
+      });
+    });
+
+    // 타격 임팩트 십자 스타버스트 (스프라이트 위 겹침)
+    this.impacts.forEach((im) => {
+      const ix = Math.round(ox + im.x), iy = Math.round(oy + im.y);
+      const expand = (im.maxLife || 6) - im.life;
+      const arm = 12 + expand * 3;
+      const core = Math.max(4, 14 - expand * 2);
+      const col = im.life > 3 ? PAL.white : PAL.goldHi;
+      rect(ix - arm, iy - 2, arm * 2, 4, col);
+      rect(ix - 2, iy - arm, 4, arm * 2, col);
+      rect(ix - Math.floor(core / 2), iy - Math.floor(core / 2), core, core, PAL.goldHi);
+      rect(ix - 3, iy - 3, 6, 6, PAL.white);
+      // 대각선 픽셀 스파크 코너
+      const dg = Math.round(arm * 0.55);
+      rect(ix - dg - 2, iy - dg - 2, 4, 4, PAL.white);
+      rect(ix + dg - 2, iy - dg - 2, 4, 4, PAL.white);
+      rect(ix - dg - 2, iy + dg - 2, 4, 4, PAL.goldHi);
+      rect(ix + dg - 2, iy + dg - 2, 4, 4, PAL.goldHi);
+    });
+
+    // 방사형 픽셀 타격 스파크 (2~3단계 도트 선분)
+    this.sparks.forEach((sp) => {
+      const idx = Math.min(sp.colors.length - 1, Math.floor((1 - sp.life / sp.maxLife) * sp.colors.length));
+      const col = sp.colors[idx];
+      const steps = sp.life > sp.maxLife * 0.5 ? 3 : 2;
+      const sz = sp.life > sp.maxLife * 0.6 ? 3 : 2;
+      for (let k = 0; k < steps; k++) {
+        const px = ox + sp.x - sp.dx * k * 3;
+        const py = oy + sp.y - sp.dy * k * 3;
+        rect(px, py, sz, sz, k === 0 ? PAL.white : col);
       }
     });
-    this.impacts.forEach((im) => {
-      const ix = ox + im.x, iy = oy + im.y;
-      rect(ix - 14, iy - 3, 28, 6, PAL.white);
-      rect(ix - 3, iy - 14, 6, 28, PAL.white);
-      rect(ix - 8, iy - 8, 16, 16, PAL.goldHi);
-    });
+
     this.projectiles.forEach((pr) => {
       const px = ox + pr.x, py = oy + pr.y;
-      if (pr.kind === 'shard') {
+      if (pr.kind === 'shield_frag') {
+        // 2HIT 방패/투구 파쇄 파편 (90도 회전 + 외곽선 + 시안/골드 리벳 + 흰색 광택)
+        const horiz = pr.rot % 2 === 0;
+        const w = horiz ? 12 : 7;
+        const h = horiz ? 7 : 12;
+        rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
+        rect(px - w / 2, py - h / 2, w, h, PAL.steelMid);
+        rect(px - w / 2 + 1, py - h / 2 + 1, Math.max(2, w - 4), 2, PAL.white);
+        rect(px - 1, py - 1, 3, 3, pr.accent || PAL.cyanMid);
+      } else if (pr.kind === 'shard') {
         const w = pr.rot % 2 === 0 ? 10 : 6;
         const h = pr.rot % 2 === 0 ? 6 : 10;
         rect(px - w / 2 - 1, py - h / 2 - 1, w + 2, h + 2, PAL.void);
@@ -238,6 +425,32 @@ function drawBackground() {
   }
 }
 
+function drawDyingSpeechBubble(cx, cy) {
+  const bx = cx - 17, by = cy - 66;
+  rect(bx - 2, by - 2, 38, 22, PAL.void);
+  rect(bx, by, 34, 18, PAL.white);
+  rect(bx + 2, by + 2, 30, 14, PAL.goldHi);
+  rect(cx - 3, by + 18, 6, 4, PAL.void);
+  rect(cx - 2, by + 18, 4, 3, PAL.white);
+  rect(cx - 1, by + 21, 2, 3, PAL.void);
+  ctx.font = "900 12px 'Galmuri11', monospace";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.trapMid;
+  ctx.fillText('?!', cx + 1, by + 14);
+}
+
+function drawDizzyStars(orbitCx, orbitCy) {
+  for (let i = 0; i < 3; i++) {
+    const ang = S.tickCount * 0.28 + (i * Math.PI * 2) / 3;
+    const ox = Math.round(orbitCx + Math.cos(ang) * 13);
+    const oy = Math.round(orbitCy + Math.sin(ang) * 4);
+    const outer = i % 2 === 0 ? PAL.goldMid : PAL.goldHi;
+    rect(ox - 1, oy - 3, 2, 6, outer);
+    rect(ox - 3, oy - 1, 6, 2, outer);
+    rect(ox - 1, oy - 1, 2, 2, PAL.white);
+  }
+}
+
 function drawDyingRaymanHero(sx, sy) {
   const dy = S.dying;
   const cx = Math.round(sx), cy = Math.round(sy);
@@ -245,6 +458,33 @@ function drawDyingRaymanHero(sx, sy) {
   const torsoCol = flash ? PAL.white : PAL.cyanMid;
   const headCol = flash ? PAL.trapMid : PAL.flameHi;
   const shoeCol = S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid;
+
+  // 스프라이트 시트(hero 슬롯 5: DYING)가 로드된 경우 우선 렌더링 (없으면 프로시저럴 폴백)
+  if (dy.kind === 'fall' && dy.phase === 'hang') {
+    const flail = (S.tickCount >> 1) & 1;
+    const jitterX = (S.tickCount & 1) ? 1 : -1;
+    if (drawSpriteFrame('hero', 5, cx + jitterX, cy + 2, { flipX: !!flail })) {
+      drawDyingSpeechBubble(cx, cy);
+      return;
+    }
+  } else if (dy.kind === 'knockback' && dy.landed) {
+    const dir = dy.dir || -1;
+    const squashed = dy.squashTimer > 0;
+    const drew = drawSpriteFrame('hero', 5, cx, cy + 2, {
+      flipX: dir === -1,
+      w: squashed ? 44 : 38,
+      h: squashed ? 18 : 24,
+    });
+    if (drew) {
+      drawDizzyStars(cx + dir * 10, cy - (squashed ? 22 : 28));
+      return;
+    }
+  } else {
+    const rot = dy.rot & 3;
+    if (drawSpriteFrame('hero', 5, cx, cy + 2, { flipX: rot === 1 || rot === 2, flipY: rot === 2 || rot === 3 })) {
+      return;
+    }
+  }
 
   // 1) 방향 실수 1단계: 만화식 허공 정지 (다리 고속 허우적 + 머리 위 픽셀 말풍선 ?!)
   if (dy.kind === 'fall' && dy.phase === 'hang') {
@@ -279,18 +519,7 @@ function drawDyingRaymanHero(sx, sy) {
     rect(cx - 19, cy - 27 + gxOff, 8, 8, PAL.white);
     rect(cx + 10, cy - 28 - gxOff, 10, 10, PAL.void);
     rect(cx + 11, cy - 27 - gxOff, 8, 8, PAL.white);
-    // 머리 위 픽셀 말풍선 ?!
-    const bx = cx - 17, by = cy - 66;
-    rect(bx - 2, by - 2, 38, 22, PAL.void);
-    rect(bx, by, 34, 18, PAL.white);
-    rect(bx + 2, by + 2, 30, 14, PAL.goldHi);
-    rect(cx - 3, by + 18, 6, 4, PAL.void);
-    rect(cx - 2, by + 18, 4, 3, PAL.white);
-    rect(cx - 1, by + 21, 2, 3, PAL.void);
-    ctx.font = "900 12px 'Galmuri11', monospace";
-    ctx.textAlign = 'center';
-    ctx.fillStyle = PAL.trapMid;
-    ctx.fillText('?!', cx + 1, by + 14);
+    drawDyingSpeechBubble(cx, cy);
     return;
   }
 
@@ -337,18 +566,7 @@ function drawDyingRaymanHero(sx, sy) {
       rect(cx + dir * 5, cy - 5, 9, 7, PAL.void);
       rect(cx + dir * 6, cy - 4, 7, 5, PAL.white);
     }
-    // 머리 위 빙글빙글 도는 노랑/흰색(PAL) 픽셀 별 3개
-    const orbitCx = cx + dir * (squashed ? 18 : 14);
-    const orbitCy = cy - (squashed ? 19 : 23);
-    for (let i = 0; i < 3; i++) {
-      const ang = S.tickCount * 0.28 + (i * Math.PI * 2) / 3;
-      const ox = Math.round(orbitCx + Math.cos(ang) * 13);
-      const oy = Math.round(orbitCy + Math.sin(ang) * 4);
-      const outer = i % 2 === 0 ? PAL.goldMid : PAL.goldHi;
-      rect(ox - 1, oy - 3, 2, 6, outer);
-      rect(ox - 3, oy - 1, 6, 2, outer);
-      rect(ox - 1, oy - 1, 2, 2, PAL.white);
-    }
+    drawDizzyStars(cx + dir * (squashed ? 18 : 14), cy - (squashed ? 19 : 23));
     return;
   }
 
@@ -404,41 +622,47 @@ function drawRaymanHero(sx, sy) {
     rect(cx - 14, cy - 34 + yOff, 28, 30, PAL.goldMid);
   }
 
-  // 2 Floating Red Sneakers (No Legs!)
-  const backSX = cx - d * 9, backSY = cy - 7;
-  rect(backSX - 6, backSY - 1, 12, 8, PAL.void);
-  rect(backSX - 5, backSY, 10, 4, PAL.trapMid);
-  rect(backSX - 5, backSY + 4, 10, 2, PAL.white);
+  // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
+  const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
+  const drewSprite = drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
 
-  const frontSX = isKick ? cx + d * 24 : cx + d * 8;
-  const frontSY = isKick ? cy - 19 : cy - 7;
-  rect(frontSX - 7, frontSY - 2, 14, 9, PAL.void);
-  rect(frontSX - 6, frontSY - 1, 12, 5, S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid);
-  rect(frontSX - 6, frontSY + 4, 12, 2, PAL.white);
+  if (!drewSprite) {
+    // 2 Floating Red Sneakers (No Legs!)
+    const backSX = cx - d * 9, backSY = cy - 7;
+    rect(backSX - 6, backSY - 1, 12, 8, PAL.void);
+    rect(backSX - 5, backSY, 10, 4, PAL.trapMid);
+    rect(backSX - 5, backSY + 4, 10, 2, PAL.white);
 
-  // Floating Torso
-  const tx = cx - 7, ty = cy - 22 + yOff;
-  rect(tx - 2, ty - 2, 18, 15, PAL.void);
-  rect(tx, ty, 14, 11, S.player.hitFlash > 0 ? PAL.white : PAL.cyanMid);
-  rect(tx + 2, ty + 2, 10, 4, PAL.white);
+    const frontSX = isKick ? cx + d * 24 : cx + d * 8;
+    const frontSY = isKick ? cy - 19 : cy - 7;
+    rect(frontSX - 7, frontSY - 2, 14, 9, PAL.void);
+    rect(frontSX - 6, frontSY - 1, 12, 5, S.builds.steelBoots > 0 ? PAL.cyanMid : PAL.trapMid);
+    rect(frontSX - 6, frontSY + 4, 12, 2, PAL.white);
 
-  // Floating Head
-  const hx = cx - 7 + (isPunch ? d * 2 : 0), hy = cy - 37 + yOff;
-  rect(hx - 2, hy - 2, 18, 14, PAL.void);
-  rect(hx, hy, 14, 10, PAL.flameHi);
-  rect(hx, hy, 14, 3, PAL.trapMid);
-  const ex = d === 1 ? hx + 7 : hx + 2;
-  rect(ex, hy + 4, 2, 4, PAL.void); rect(ex + 3, hy + 4, 2, 4, PAL.void);
+    // Floating Torso
+    const tx = cx - 7, ty = cy - 22 + yOff;
+    rect(tx - 2, ty - 2, 18, 15, PAL.void);
+    rect(tx, ty, 14, 11, S.player.hitFlash > 0 ? PAL.white : PAL.cyanMid);
+    rect(tx + 2, ty + 2, 10, 4, PAL.white);
 
-  // 2 Floating White-Gloved Fists (No Arms!)
-  const bfx = cx - d * 13, bfy = cy - 17 + yOff;
-  rect(bfx - 5, bfy - 5, 10, 10, PAL.void);
-  rect(bfx - 4, bfy - 4, 8, 8, PAL.white);
+    // Floating Head
+    const hx = cx - 7 + (isPunch ? d * 2 : 0), hy = cy - 37 + yOff;
+    rect(hx - 2, hy - 2, 18, 14, PAL.void);
+    rect(hx, hy, 14, 10, PAL.flameHi);
+    rect(hx, hy, 14, 3, PAL.trapMid);
+    const ex = d === 1 ? hx + 7 : hx + 2;
+    rect(ex, hy + 4, 2, 4, PAL.void); rect(ex + 3, hy + 4, 2, 4, PAL.void);
 
-  const ffx = isPunch ? cx + d * 27 : cx + d * 13;
-  const ffy = cy - 17 + yOff;
-  rect(ffx - 6, ffy - 6, 12, 12, PAL.void);
-  rect(ffx - 5, ffy - 5, 10, 10, PAL.white);
+    // 2 Floating White-Gloved Fists (No Arms!)
+    const bfx = cx - d * 13, bfy = cy - 17 + yOff;
+    rect(bfx - 5, bfy - 5, 10, 10, PAL.void);
+    rect(bfx - 4, bfy - 4, 8, 8, PAL.white);
+
+    const ffx = isPunch ? cx + d * 27 : cx + d * 13;
+    const ffy = cy - 17 + yOff;
+    rect(ffx - 6, ffy - 6, 12, 12, PAL.void);
+    rect(ffx - 5, ffy - 5, 10, 10, PAL.white);
+  }
 
   // 번개 게이지 100% READY 시 캐릭터 주변 픽셀 전기 스파크 표시 (시선을 아래로 내리지 않아도 인지 가능)
   if (S.state === 'PLAYING' && S.lightningGauge >= 100) {
@@ -459,6 +683,32 @@ function drawRaymanHero(sx, sy) {
 function drawEnemy(e, sx, sy) {
   const rx = sx + Math.round(e.recoilX) + (e.hurtTimer > 0 ? (S.tickCount % 2 === 0 ? 2 : -2) : 0);
   const wFlash = e.whiteFlash > 0;
+
+  // enemies_sheet.png 4슬롯 우선 렌더링 (0:crate 1HIT, 1:slime 1HIT, 2:2HIT 중갑병 투구/방패, 3:갑옷 파쇄 1HP)
+  const isBrokenGoblin = e.kind !== 'crate' && e.kind !== 'slime' && e.hp < 2 && !e.meltedByFever;
+  const trembleX = isBrokenGoblin ? (S.tickCount % 4 < 2 ? 1 : -1) : 0;
+  const enemySlot = e.kind === 'crate' ? 0 : e.kind === 'slime' ? 1 : (e.hp >= 2 ? 2 : 3);
+  if (drawSpriteFrame('enemies', enemySlot, rx + trembleX, sy + 1)) {
+    if (wFlash) {
+      // 피격 시 불투명 PAL.white 십자 플래시 스트립 (반투명 금지)
+      rect(rx - 14, sy - 18, 28, 4, PAL.white);
+      rect(rx - 2, sy - 30, 4, 28, PAL.white);
+    } else if (e.kind !== 'crate' && e.kind !== 'slime') {
+      if (e.hp >= 2) {
+        rect(rx - 14, sy - 47, 28, 12, PAL.void); rect(rx - 13, sy - 46, 26, 10, PAL.steelMid);
+        ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+        ctx.fillText('🛡️2', rx, sy - 38);
+      } else if (e.meltedByFever) {
+        rect(rx - 18, sy - 45, 36, 11, PAL.void); rect(rx - 17, sy - 44, 34, 9, PAL.flameMid);
+        ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+        ctx.fillText('🔥1HIT', rx, sy - 37);
+      } else {
+        ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
+        ctx.fillText('♥', rx, sy - 34);
+      }
+    }
+    return;
+  }
 
   if (e.kind === 'crate') {
     const x = rx - 11, y = sy - 20;
@@ -538,14 +788,16 @@ function drawStair(s, ox, oy, isNext, isTele) {
     const crackCol = activeCrack
       ? (S.tickCount % 6 < 3 ? PAL.flameMid : PAL.trapMid)
       : PAL.void;
-    // 갈라진 석재/목재 톤 (#9fb4c7 상판 · #6e3d19 중판 · #2a2052 하단 그림자)
+    // 갈라진 석재/목재 톤 (#9fb4c7 상판 · #6e3d19 중판 · #2a2052 하단 그림자) 또는 타일 시트 슬롯 3
     rect(sx - 24, sy - 2, 48, 18, isTele ? PAL.goldMid : (isNext ? PAL.cyanMid : PAL.void));
-    rect(sx - 22, sy, 44, 5, isTele ? PAL.white : PAL.steelMid);
-    rect(sx - 22, sy + 5, 44, 6, PAL.woodDark);
-    rect(sx - 22, sy + 11, 44, 3, PAL.bgMid);
-    // 상판 양쪽 석재/목재 결 디테일
-    rect(sx - 18, sy + 2, 8, 2, PAL.woodDark);
-    rect(sx + 10, sy + 2, 8, 2, PAL.bgMid);
+    if (!drawSpriteFrame('tiles', 3, sx, sy + 15)) {
+      rect(sx - 22, sy, 44, 5, isTele ? PAL.white : PAL.steelMid);
+      rect(sx - 22, sy + 5, 44, 6, PAL.woodDark);
+      rect(sx - 22, sy + 11, 44, 3, PAL.bgMid);
+      // 상판 양쪽 석재/목재 결 디테일
+      rect(sx - 18, sy + 2, 8, 2, PAL.woodDark);
+      rect(sx + 10, sy + 2, 8, 2, PAL.bgMid);
+    }
     // 중앙 지그재그 픽셀 균열선 (#0f0c1d → 착지 시 #ff7a29 / #ff3b6b 고속 점멸)
     rect(sx - 2, sy, 4, 3, crackCol);
     rect(sx, sy + 3, 4, 3, crackCol);
@@ -591,8 +843,11 @@ function drawStair(s, ox, oy, isNext, isTele) {
   else if (s.type === 'crumble') { topC = PAL.flameHi; midC = PAL.flameMid; }
 
   rect(sx - 24, sy - 2, 48, 18, isNext ? PAL.cyanMid : PAL.void);
-  rect(sx - 22, sy, 44, 5, topC);
-  rect(sx - 22, sy + 5, 44, 9, midC);
+  const tileSlot = s.type === 'gold' ? 1 : (s.type === 'crumble' ? 2 : 0);
+  if (isTele || !drawSpriteFrame('tiles', tileSlot, sx, sy + 15)) {
+    rect(sx - 22, sy, 44, 5, topC);
+    rect(sx - 22, sy + 5, 44, 9, midC);
+  }
 
   if (s.type === 'crumble' && s.crack > 0) {
     rect(sx - 22, sy + 17, 44, 5, PAL.void);
@@ -640,4 +895,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair };
+export { PixelFX, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };

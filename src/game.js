@@ -68,6 +68,104 @@ const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
+// 5B. RUNTIME PAL 20-COLOR SPRITE LOADER (SAFE PROCEDURAL FALLBACK)
+// =====================================================================
+const Sprites = {
+  manifestUrl: './assets/sprites/manifest.json',
+  loading: false,
+  ready: false,
+  sheets: {},
+
+  registerSheet(key, img, meta = {}) {
+    if (!key || !img) return;
+    const cols = Math.max(1, Math.round(meta.cols || 1));
+    const rows = Math.max(1, Math.round(meta.rows || 1));
+    const frameW = Math.max(1, Math.round(meta.frameW || (img.width ? img.width / cols : 32)));
+    const frameH = Math.max(1, Math.round(meta.frameH || (img.height ? img.height / rows : 32)));
+    this.sheets[key] = { img, cols, rows, frameW, frameH, loaded: true };
+  },
+
+  clear() {
+    this.sheets = {};
+    this.ready = false;
+  },
+};
+
+function initSprites() {
+  if (Sprites.loading) return Promise.resolve(Sprites.sheets);
+  if (typeof fetch !== 'function' || typeof Image === 'undefined') {
+    Sprites.ready = true;
+    return Promise.resolve(Sprites.sheets);
+  }
+  Sprites.loading = true;
+  return fetch(Sprites.manifestUrl, { cache: 'no-cache' })
+    .then((res) => (res && res.ok ? res.json() : null))
+    .then((manifest) => {
+      const sheetDefs = (manifest && manifest.sheets) || {};
+      const entries = Object.entries(sheetDefs);
+      if (entries.length === 0) {
+        Sprites.ready = true;
+        Sprites.loading = false;
+        return Sprites.sheets;
+      }
+      return Promise.all(entries.map(([key, meta]) => new Promise((resolve) => {
+        if (!meta || !meta.src) { resolve(); return; }
+        const img = new Image();
+        const entry = {
+          img,
+          cols: Math.max(1, Math.round(meta.cols || 1)),
+          rows: Math.max(1, Math.round(meta.rows || 1)),
+          frameW: Math.max(1, Math.round(meta.frameW || 32)),
+          frameH: Math.max(1, Math.round(meta.frameH || 32)),
+          loaded: false,
+        };
+        Sprites.sheets[key] = entry;
+        img.onload = () => { entry.loaded = true; resolve(); };
+        img.onerror = () => { entry.loaded = false; resolve(); };
+        img.src = meta.src;
+      }))).then(() => {
+        Sprites.ready = true;
+        Sprites.loading = false;
+        return Sprites.sheets;
+      });
+    })
+    .catch(() => {
+      Sprites.ready = true;
+      Sprites.loading = false;
+      return Sprites.sheets;
+    });
+}
+
+function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
+  const entry = Sprites.sheets[sheetKey];
+  if (!entry || !entry.loaded || !entry.img || typeof ctx.drawImage !== 'function') return false;
+  const total = entry.cols * entry.rows;
+  if (frameIdx < 0 || frameIdx >= total) return false;
+
+  const fw = entry.frameW;
+  const fh = entry.frameH;
+  const sx = (frameIdx % entry.cols) * fw;
+  const sy = Math.floor(frameIdx / entry.cols) * fh;
+  const scale = Math.max(1, Math.round(opts.scale || 1));
+  const dw = Math.max(1, Math.round(opts.w || fw * scale));
+  const dh = Math.max(1, Math.round(opts.h || fh * scale));
+  const dx = Math.round(cx - dw / 2);
+  const dy = Math.round(bottomY - dh);
+
+  ctx.imageSmoothingEnabled = false;
+  if (opts.flipX || opts.flipY) {
+    ctx.save();
+    ctx.translate(opts.flipX ? dx + dw : dx, opts.flipY ? dy + dh : dy);
+    ctx.scale(opts.flipX ? -1 : 1, opts.flipY ? -1 : 1);
+    ctx.drawImage(entry.img, sx, sy, fw, fh, 0, 0, dw, dh);
+    ctx.restore();
+  } else {
+    ctx.drawImage(entry.img, sx, sy, fw, fh, dx, dy, dw, dh);
+  }
+  return true;
+}
+
+// =====================================================================
 // 6. GAME STATE
 // =====================================================================
 function createEmptyDying() {
@@ -467,6 +565,7 @@ function triggerManualLightningDash() {
   SFX.thunder();
   vibrate(HAPTIC_CFG.heavy);
   flashBorder(PAL.goldHi, 0.30);
+  PixelFX.lightningStrike(S.player.x, S.player.y - 6, S.player.y - 280);
   PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
   PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
   PixelFX.text(S.player.x, S.player.y - 44, '⚡ THUNDER DASH!', PAL.goldHi, true);
@@ -510,9 +609,9 @@ function performRaymanAttack(targetStair, dx) {
     S.player.animState = 'PUNCH'; S.player.animTimer = 8;
     SFX.clang();
     vibrate(HAPTIC_CFG.light);
-    PixelFX.smear(S.player.x + dx * 12, S.player.y - 18, dx, false);
+    PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 18, dx, false);
     PixelFX.impact(targetStair.x, targetStair.y - 14);
-    PixelFX.armorShatter(targetStair.x, targetStair.y, dx);
+    PixelFX.shieldBreakDebris(targetStair.x, targetStair.y, dx);
     PixelFX.text(targetStair.x, targetStair.y - 38, 'CLANG!', PAL.white, true);
     return;
   }
@@ -526,8 +625,9 @@ function performRaymanAttack(targetStair, dx) {
 
   targetStair.enemy = null;
   SFX[wasHeavy ? 'ko' : 'hit']();
-  PixelFX.smear(S.player.x + dx * 12, S.player.y - 16, dx, useKick);
+  PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, useKick);
   PixelFX.impact(targetStair.x, targetStair.y - 12);
+  PixelFX.hitSpark(targetStair.x, targetStair.y - 12, wasHeavy);
   PixelFX.text(targetStair.x, targetStair.y - 34, wasHeavy ? 'KO!!' : (kind === 'crate' ? 'CRACK!' : 'POW!'), PAL.goldHi, true);
   grantEnemyKORewards(kind, targetStair.x, targetStair.y, dx, wasHeavy);
 
@@ -1183,7 +1283,11 @@ function updateFixed(dt) {
         if (target.enemy && target.enemy.hp > 0) {
           const wasHeavy = target.enemy.maxHp >= 2;
           const k = target.enemy.kind; target.enemy = null;
+          PixelFX.hitSpark(target.x, target.y - 12, wasHeavy);
+          PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
+        } else if (S.autoMove.stepIdx % 3 === 0) {
+          PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
@@ -2027,10 +2131,12 @@ S.cam.x = S.player.x;
 S.cam.y = S.player.y;
 updateVibButtonUI();
 updatePanel();
+initSprites();
 requestAnimationFrame(loop);
 
 export {
   DYING_CFG,
+  Sprites,
   requestInterpSnap,
   clearPendingDir,
   collectBreakLetter,
@@ -2039,10 +2145,12 @@ export {
   drawBreakHUD,
   drawFeverFrame,
   drawShieldShards,
+  drawSpriteFrame,
   finalizeGameOver,
   flashBorder,
   gameOverOverlay,
   handleStepInput,
+  initSprites,
   notifyShieldBroken,
   openShop,
   releaseDirInput,
