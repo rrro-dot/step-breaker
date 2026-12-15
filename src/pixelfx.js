@@ -1,6 +1,6 @@
 // pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
-import { STAIR_H, STAIR_W, VIEWPORT_CFG } from './balance.js';
+import { MINION_SCALE, STAIR_H, STAIR_W, VIEWPORT_CFG, minionY } from './balance.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, Sprites, drawSpriteFrame } from './game.js';
 import { createFrame, clearFrame, createFx, createAct, composite } from './vendor/pixelfx/core/index.js';
@@ -223,7 +223,7 @@ const PixelFX = {
   flyEnemy(x, y, dir, kind) {
     const vxBase = 4.6 + Math.random() * 1.6;
     this.projectiles.push({
-      x, y: y - 12, vx: dir * vxBase, vy: -6.2 - Math.random() * 1.4, rot: 0, kind, life: 46, maxLife: 46,
+      x, y: y - minionY(12), vx: dir * vxBase, vy: -6.2 - Math.random() * 1.4, rot: 0, kind, life: 46, maxLife: 46,
       enemyFly: true, angle: 0, spin: dir * (0.34 + Math.random() * 0.12), dir,
     });
   },
@@ -474,13 +474,13 @@ const PixelFX = {
         rect(px - w / 2, py - h / 2, w, h, col);
         if (horiz) rect(px - w / 2, pr.rot === 0 ? py + 1 : py - h / 2, w, 2, PAL.white);
         else rect(pr.rot === 1 ? px + 1 : px - w / 2, py - h / 2, 2, h, PAL.white);
-      } else if (pr.enemyFly && drawSpriteFrame('enemies', pr.kind === 'crate' ? 0 : pr.kind === 'slime' ? 1 : 3, px, py + 20, {
-        angle: pr.angle, flipX: pr.dir === -1, whiteFlash: pr.life > pr.maxLife - 4,
+      } else if (pr.enemyFly && drawSpriteFrame('enemies', pr.kind === 'crate' ? 0 : pr.kind === 'slime' ? 1 : 3, px, py + minionY(20), {
+        angle: pr.angle, flipX: pr.dir === -1, whiteFlash: pr.life > pr.maxLife - 4, scale: MINION_SCALE,
       })) {
-        // 스프라이트 회전 비행 (시트 미로드 시 아래 도형 폴백)
+        // 스프라이트 회전 비행 (졸개 1.5배 크기 그대로 날아감 · 시트 미로드 시 아래 도형 폴백)
         if (pr.life > pr.maxLife - 4) {
-          rect(px - 14, py - 2, 28, 4, PAL.white);
-          rect(px - 2, py - 14, 4, 28, PAL.white);
+          rect(px - minionY(14), py - 2, minionY(28), 4, PAL.white);
+          rect(px - 2, py - minionY(14), 4, minionY(28), PAL.white);
         }
       } else {
         const col = pr.kind === 'crate' ? PAL.goldBot : pr.kind === 'slime' ? PAL.limeMid : PAL.mintMid;
@@ -1560,6 +1560,7 @@ function drawEnemyBadge(e, rx, sy, topOff) {
 }
 
 function drawEnemy(e, sx, sy) {
+  sx = Math.round(sx); sy = Math.round(sy); // 정수 픽셀 정렬
   const rx = sx + Math.round(e.recoilX) + (e.hurtTimer > 0 ? (S.tickCount % 2 === 0 ? 2 : -2) : 0);
   const wFlash = e.whiteFlash > 0;
 
@@ -1567,21 +1568,22 @@ function drawEnemy(e, sx, sy) {
   const isBrokenGoblin = e.kind !== 'crate' && e.kind !== 'slime' && e.hp < 2 && !e.meltedByFever;
   const trembleX = isBrokenGoblin ? (S.tickCount % 4 < 2 ? 1 : -1) : 0;
   const enemySlot = e.kind === 'crate' ? 0 : e.kind === 'slime' ? 1 : (e.hp >= 2 ? 2 : 3);
-  if (drawSpriteFrame('enemies', enemySlot, rx + trembleX, sy + 1, { whiteFlash: wFlash })) {
+  // 발 기준(하단 중앙) 접지: bottomY = 계단 상판 + 1 고정 → 배율을 키워도 발끝은 계단 위, 머리만 위로 자람
+  if (drawSpriteFrame('enemies', enemySlot, rx + trembleX, sy + 1, { whiteFlash: wFlash, scale: MINION_SCALE })) {
     if (wFlash) {
-      // 피격 시 불투명 PAL.white 십자 플래시 스트립 (반투명 금지)
-      rect(rx - 14, sy - 18, 28, 4, PAL.white);
-      rect(rx - 2, sy - 30, 4, 28, PAL.white);
+      // 피격 시 불투명 PAL.white 십자 플래시 스트립 (반투명 금지 · 1.5배 몸통 중심에 맞춤)
+      rect(rx - minionY(14), sy - minionY(18), minionY(28), 4, PAL.white);
+      rect(rx - 2, sy - minionY(30), 4, minionY(28), PAL.white);
     } else {
-      drawEnemyBadge(e, rx, sy, 28);
+      drawEnemyBadge(e, rx, sy, minionY(28));
     }
     return;
   }
 
   // 외부 시트 미로드 시 노말 맵 베이킹 프로시저럴 적 + 실시간 광원 렌더링
   const bakedEnemy = getBakedProcEnemy(e.kind, e.hp, e.meltedByFever);
-  if (drawLitSprite(bakedEnemy, rx + trembleX, sy + 2, { whiteFlash: wFlash })) {
-    if (!wFlash) drawEnemyBadge(e, rx, sy, e.hp >= 2 ? 28 : 20);
+  if (drawLitSprite(bakedEnemy, rx + trembleX, sy + 2, { whiteFlash: wFlash, scale: MINION_SCALE })) {
+    if (!wFlash) drawEnemyBadge(e, rx, sy, minionY(e.hp >= 2 ? 28 : 20));
     return;
   }
 
@@ -1729,7 +1731,7 @@ function drawStair(s, ox, oy, isNext, isTele) {
     rect(sx - hw, sy + sh + 3, sw, 5, PAL.ink);
     rect(sx - hw + 1, sy + sh + 4, Math.round((sw - 2) * (1 - s.crack)), 3, PAL.redMid);
   }
-  if (s.enemy && s.enemy.hp > 0) drawEnemy(s.enemy, sx, sy);
+  // 졸개는 drawStairEnemies() 별도 패스에서 그림 (1.5배 머리가 위 계단 상판에 가려지지 않게)
 
   if (s.hourglass) {
     const hy = sy - 14 + Math.round(Math.sin(S.tickCount * 0.16) * 2);
@@ -1743,15 +1745,34 @@ function drawStair(s, ox, oy, isNext, isTele) {
     ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
     ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
   }
-  if (isNext) {
+  if (isNext && !(s.enemy && s.enemy.hp > 0)) drawNextArrow(s, sx, sy);
+}
+
+/** 다음 계단 방향 화살표 (졸개가 있으면 1.5배 머리 위로 올림) */
+function drawNextArrow(s, sx, sy) {
+  {
     const arrow = s.dirFromPrev === -1 ? '◀' : '▶';
-    const ay = (s.enemy && s.enemy.hp > 0) ? sy - 46 : sy - 8;
+    const ay = (s.enemy && s.enemy.hp > 0) ? sy - minionY(40) - 6 : sy - 8;
     if (S.showNextArrowHighlight) {
       rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
       ctx.font = "14px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
     } else {
       ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
     }
+  }
+}
+
+/**
+ * 졸개 패스: 모든 계단 상판을 그린 뒤 위쪽 계단부터 아래로 그려 앞(화면 아래) 졸개가 뒤 졸개를 덮음.
+ * 몬스터 러시(연속 계단 졸개)에서 1.5배 몸이 서로·위 계단과 겹쳐도 깊이 순서가 자연스럽게 유지됨.
+ */
+function drawStairEnemies(stairs, minI, maxI, ox, oy, nextIdx) {
+  for (let i = maxI; i >= minI; i--) {
+    const s = stairs[i];
+    if (!s || !s.enemy || s.enemy.hp <= 0 || s.type === 'fork' || s.type === 'boss_carpet') continue;
+    const sx = Math.round(ox + s.x), sy = Math.round(oy + s.y);
+    drawEnemy(s.enemy, sx, sy);
+    if (i === nextIdx) drawNextArrow(s, sx, sy);
   }
 }
 
@@ -1772,4 +1793,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { BulletImpactFX, CritHitFX, LightningDashFX, ParryFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { BulletImpactFX, CritHitFX, LightningDashFX, ParryFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair, drawStairEnemies };

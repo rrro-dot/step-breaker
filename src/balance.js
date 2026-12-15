@@ -3,6 +3,10 @@ import { S } from './game.js';
 
 // 계단 지오메트리 · 고정 타임스텝 · 붕괴 제한 시간 · 비피버 일반 타수
 const STEP_X = 46, STEP_Y = 28, STAIR_W = 52, STAIR_H = 16;
+// 졸개 적(일반 몬스터) 렌더 배율: enemies 시트 80px(res 2 → 논리 40) × 1.5 = 논리 60px (도사 62px와 같은 체급)
+const MINION_SCALE = 1.5;
+/** 졸개 기준(1배) 높이 오프셋 → 1.5배 몸통 기준 정수 오프셋 (피격 이펙트·배지·화살표 위치 동기화) */
+function minionY(baseOff) { return Math.round(baseOff * MINION_SCALE); }
 const FIXED_DT = 1 / 60;
 const CRUMBLE_LIMIT = 0.8;
 const CRACKED_STAIR_MIN_FLOOR = 30;
@@ -270,6 +274,8 @@ const VIEWPORT_CFG = {
 };
 
 export {
+  MINION_SCALE,
+  minionY,
   BOMB_LORD_CFG,
   GOLD_TOAD_CFG,
   BOSS_APPROACH_STEPS,

@@ -37,10 +37,11 @@ import {
   getWarpSteps,
   isBossApproachFloor,
   pickPatternChunk,
+  minionY,
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
-import { BulletImpactFX, LightningDashFX, ParryFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
+import { BulletImpactFX, LightningDashFX, ParryFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair, drawStairEnemies } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
@@ -660,8 +661,8 @@ function grantEnemyKORewards(kind, x, y, dx, wasHeavy) {
 
   PixelFX.flyEnemy(x, y, dx, kind);
   if (S.state === 'AUTO_MOVE') LightningDashFX.strike(x, y); // 대시 관통 낙뢰
-  PixelFX.burst(x, y - 14, 14, [PAL.white, PAL.goldHi, PAL.flameMid], -2.2);
-  PixelFX.text(x, y - 36, wasHeavy ? `⏳ +${tBonus}% TIME!` : `+${gGain}G`, wasHeavy ? PAL.cyanMid : PAL.goldHi, wasHeavy);
+  PixelFX.burst(x, y - minionY(14), 14, [PAL.white, PAL.goldHi, PAL.flameMid], -2.2);
+  PixelFX.text(x, y - minionY(36), wasHeavy ? `⏳ +${tBonus}% TIME!` : `+${gGain}G`, wasHeavy ? PAL.cyanMid : PAL.goldHi, wasHeavy);
 }
 
 function performRaymanAttack(targetStair, dx) {
@@ -679,11 +680,11 @@ function performRaymanAttack(targetStair, dx) {
     SFX.clang();
     vibrate(HAPTIC_CFG.light);
     PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 18, dx, false);
-    PixelFX.impact(targetStair.x, targetStair.y - 14);
-    ParryFX.spawnWorld(targetStair.x, targetStair.y - 14, dx);
+    PixelFX.impact(targetStair.x, targetStair.y - minionY(14));
+    ParryFX.spawnWorld(targetStair.x, targetStair.y - minionY(14), dx);
     PixelFX.shieldBreakDebris(targetStair.x, targetStair.y, dx);
-    Lighting.addFlash(targetStair.x, targetStair.y - 16, 140, 2.0, 'cool', 0.08, true);
-    PixelFX.text(targetStair.x, targetStair.y - 38, 'CLANG!', PAL.white, true);
+    Lighting.addFlash(targetStair.x, targetStair.y - minionY(16), 140, 2.0, 'cool', 0.08, true);
+    PixelFX.text(targetStair.x, targetStair.y - minionY(38), 'CLANG!', PAL.white, true);
     return;
   }
 
@@ -697,10 +698,10 @@ function performRaymanAttack(targetStair, dx) {
   targetStair.enemy = null;
   SFX[wasHeavy ? 'ko' : 'hit']();
   PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, useKick);
-  PixelFX.impact(targetStair.x, targetStair.y - 12);
-  PixelFX.hitSpark(targetStair.x, targetStair.y - 12, wasHeavy);
-  BulletImpactFX.spawnWorld(targetStair.x, targetStair.y - 12, dx, { cool: false });
-  Lighting.addFlash(targetStair.x, targetStair.y - 14, 125, 1.85, wasHeavy ? 'warm' : 'cool', 0.08, true);
+  PixelFX.impact(targetStair.x, targetStair.y - minionY(12));
+  PixelFX.hitSpark(targetStair.x, targetStair.y - minionY(12), wasHeavy);
+  BulletImpactFX.spawnWorld(targetStair.x, targetStair.y - minionY(12), dx, { cool: false });
+  Lighting.addFlash(targetStair.x, targetStair.y - minionY(14), 125, 1.85, wasHeavy ? 'warm' : 'cool', 0.08, true);
   PixelFX.text(targetStair.x, targetStair.y - 34, wasHeavy ? 'KO!!' : (kind === 'crate' ? 'CRACK!' : 'POW!'), PAL.goldHi, true);
   grantEnemyKORewards(kind, targetStair.x, targetStair.y, dx, wasHeavy);
 
@@ -882,9 +883,9 @@ function handleStepInput(dx) {
       const k = nextStair.enemy.kind; nextStair.enemy = null;
       S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 7;
       SFX.feverHit(S.combo); PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, true);
-      PixelFX.impact(nextStair.x, nextStair.y - 12);
-      BulletImpactFX.spawnWorld(nextStair.x, nextStair.y - 12, dx, { cool: false });
-      Lighting.addFlash(nextStair.x, nextStair.y - 14, 130, 1.85, 'warm', 0.08, true);
+      PixelFX.impact(nextStair.x, nextStair.y - minionY(12));
+      BulletImpactFX.spawnWorld(nextStair.x, nextStair.y - minionY(12), dx, { cool: false });
+      Lighting.addFlash(nextStair.x, nextStair.y - minionY(14), 130, 1.85, 'warm', 0.08, true);
       grantEnemyKORewards(k, nextStair.x, nextStair.y, dx, wasHeavy);
       advanceOneStep(nextStair, false);
       return;
@@ -1368,10 +1369,10 @@ function updateFixed(dt) {
         if (target.enemy && target.enemy.hp > 0) {
           const wasHeavy = target.enemy.maxHp >= 2;
           const k = target.enemy.kind; target.enemy = null;
-          PixelFX.hitSpark(target.x, target.y - 12, wasHeavy);
-          BulletImpactFX.spawnWorld(target.x, target.y - 12, target.dirFromPrev, { cool: true });
+          PixelFX.hitSpark(target.x, target.y - minionY(12), wasHeavy);
+          BulletImpactFX.spawnWorld(target.x, target.y - minionY(12), target.dirFromPrev, { cool: true });
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
-          Lighting.addFlash(target.x, target.y - 14, 135, 1.9, 'cool', 0.08, true);
+          Lighting.addFlash(target.x, target.y - minionY(14), 135, 1.9, 'cool', 0.08, true);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
@@ -1980,6 +1981,8 @@ function render() {
     }
     if (st.breakLetter) drawBreakLetterItem(st, ox, oy);
   }
+  // 3패스: 졸개 (1.5배 · 위 계단부터 아래로 = 화면 아래 졸개가 앞)
+  drawStairEnemies(S.stairs, minI, maxI, ox, oy, S.floor + 1);
   S.afterimages.forEach((img) => {
     const ax = ox + img.x, ay = oy + img.y;
     if (img.kind === 'fever') {
