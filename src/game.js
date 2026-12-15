@@ -1150,10 +1150,14 @@ function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
   if (isKnock) {
     SFX.deathKnockback();
     PixelFX.burst(S.player.x, S.player.y - 18, 14, [PAL.goldHi, PAL.trapMid, PAL.white], -2.2);
+    PixelFX.flyProp(S.player.x, S.player.y - 40, -moveDir, 0, 2.6, -8.2, 80); // 갓 날아감
+    PixelFX.flyProp(S.player.x + moveDir * 10, S.player.y - 26, moveDir, 3, 1.6, -6.0, 70); // 부적 떨어뜨림
     PixelFX.text(S.player.x, S.player.y - 44, reason.includes('시간') ? 'TIME UP!' : 'KO...', PAL.trapMid, true);
   } else {
     SFX.deathBlink();
     PixelFX.sweat(S.player.x, S.player.y);
+    PixelFX.flyProp(S.player.x, S.player.y - 40, -moveDir, 0, 1.4, -7.6, 90); // 놀라서 갓이 튀어 오름
+    PixelFX.flyProp(S.player.x + moveDir * 10, S.player.y - 26, moveDir, 3, 0.8, -4.6, 80); // 부적 놓침
   }
   requestInterpSnap(); // DYING 진입 순간만 prev = curr 스냅 (이후 프레임은 120Hz 부드러운 보간)
   updatePanel();

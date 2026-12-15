@@ -48,6 +48,62 @@ SHEET_SPECS: Dict[str, Dict[str, object]] = {
         "frameH": 96,
         "res": 2,       # 논리 48x48 (720x1280 캔버스에서 1:1 디바이스 픽셀)
     },
+    "hero_idle.png": {
+        "key": "hero_idle",
+        "cols": 4,      # 모션 스트립 4프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_jump.png": {
+        "key": "hero_jump",
+        "cols": 3,      # 모션 스트립 3프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_punch.png": {
+        "key": "hero_punch",
+        "cols": 4,      # 모션 스트립 4프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_kick.png": {
+        "key": "hero_kick",
+        "cols": 4,      # 모션 스트립 4프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_hit.png": {
+        "key": "hero_hit",
+        "cols": 2,      # 모션 스트립 2프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_dying.png": {
+        "key": "hero_dying",
+        "cols": 4,      # 모션 스트립 4프레임 (slice_motion_sheet.py 출력)
+        "rows": 1,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,
+    },
+    "hero_props.png": {
+        "key": "hero_props",
+        "cols": 4,      # 사망 소품: 갓(옆) · 갓(뒤집힘) · 운동화 · 부적
+        "rows": 1,
+        "frameW": 64,
+        "frameH": 64,
+        "res": 2,       # 논리 32x32
+    },
     "enemies_sheet.png": {
         "key": "enemies",
         "cols": 4,      # crate(1HIT), slime(1HIT), goblin_armored(2HIT), goblin_broken(1HP)
@@ -312,12 +368,21 @@ def build_sprites(
             f"반투명 정리 {info['semiAlphaFixed']}px"
         )
 
+    # 기존 manifest의 다른 시트(이번에 원본이 없는 시트)는 유지하고, 이번에 변환한 시트만 갱신
+    manifest_path = out_dir / "manifest.json"
+    prev_sheets: Dict[str, object] = {}
+    if manifest_path.is_file():
+        try:
+            prev_sheets = json.loads(manifest_path.read_text(encoding="utf-8")).get("sheets", {}) or {}
+        except (ValueError, OSError):
+            prev_sheets = {}
+    merged = dict(prev_sheets)
+    merged.update(manifest_sheets)
     manifest = {
         "paletteSize": len(pal_entries),
         "alphaThreshold": alpha_threshold,
-        "sheets": manifest_sheets,
+        "sheets": merged,
     }
-    manifest_path = out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if converted_count == 0:

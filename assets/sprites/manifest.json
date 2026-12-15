@@ -9,6 +9,62 @@
       "frameW": 96,
       "frameH": 96,
       "res": 2
+    },
+    "hero_idle": {
+      "src": "./assets/sprites/hero_idle.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_jump": {
+      "src": "./assets/sprites/hero_jump.png",
+      "cols": 3,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_punch": {
+      "src": "./assets/sprites/hero_punch.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_kick": {
+      "src": "./assets/sprites/hero_kick.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_hit": {
+      "src": "./assets/sprites/hero_hit.png",
+      "cols": 2,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_dying": {
+      "src": "./assets/sprites/hero_dying.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    },
+    "hero_props": {
+      "src": "./assets/sprites/hero_props.png",
+      "cols": 4,
+      "rows": 1,
+      "frameW": 64,
+      "frameH": 64,
+      "res": 2
     }
   }
 }
