@@ -1,5 +1,5 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
-import { H, PAL, VIEW, W, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
+import { H, PAL, VIEW, W, canvas, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -40,6 +40,7 @@ import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
 import { LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
+import { computeCardUILayout, hitTestCardUI, renderCardUI, syncCardUILayout, updateCardUI } from './cards.js';
 
 // ---------------------------------------------------------------------
 // 공유 런 상태(S) — 여러 모듈이 읽고 쓰는 런 상태. 아래 6. GAME STATE에서 원래 순서대로 초기화됨
@@ -74,6 +75,8 @@ const btnTogglePanel = document.getElementById('btnTogglePanel');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
+const btnTestForkCard = document.getElementById('btnTestForkCard');
+const btnTestBossShop = document.getElementById('btnTestBossShop');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
@@ -211,8 +214,25 @@ function createEmptyDying() {
   };
 }
 
+function createEmptyCardUI() {
+  return {
+    active: false,
+    mode: 'shop',
+    title: '',
+    subtitle: '',
+    cards: [],
+    selectedIdx: 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: -1,
+    refillRect: null,
+  };
+}
+
 S.state = 'START';
-// START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
+// START | PLAYING | AUTO_MOVE | FORK_CHOICE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
+S.cardUI = createEmptyCardUI();
 S.selectedTrait = 'guardian';
 S.bestFloor = 0;
 try { S.bestFloor = parseInt(localStorage.getItem('step_breaker_v91_best') || '0', 10) || 0; } catch (e) {}
@@ -554,6 +574,7 @@ function startGame() {
   S.flagPassed = false;
   S.gameOverLockout = 0;
   S.dying = createEmptyDying();
+  S.cardUI = createEmptyCardUI();
   S.breakCount = 0;
   S.breakSets = 0;
   S.nextBreakFloor = BREAK_CFG.firstFloor;
@@ -794,31 +815,13 @@ function handleStepInput(dx) {
   const curStair = S.stairs[S.floor];
   const nextStair = S.stairs[S.floor + 1];
 
-  // Fork Stair
+  // Fork Stair (75·225·375F 갈림길 단청 선택 카드 UI 오픈)
   if (nextStair.type === 'fork') {
     if (curStair && curStair.type === 'crumble' && S.crumbleTimer > 0) {
       S.gold += Math.round(15 * getGoldMult());
     }
     S.crumbleTimer = 0; S.showNextArrowHighlight = false; S.landingInputGrace = 0; S.landingTimerGrace = 0;
-    S.player.dir = dx;
-    if (dx === -1) {
-      nextStair.chosen = 'safe';
-      reanchorAfterFork(nextStair.index, nextStair.leftX);
-      S.timeGauge = Math.min(100, S.timeGauge + 35);
-      S.forkSafeFloors = 6;
-      SFX.hourglass();
-      PixelFX.text(nextStair.x, nextStair.y - 34, '💚 안전 +35% TIME', PAL.mintMid, true);
-    } else {
-      nextStair.chosen = 'risk';
-      reanchorAfterFork(nextStair.index, nextStair.rightX);
-      const fg = Math.round(80 * getGoldMult());
-      S.gold += fg;
-      S.feverGauge = Math.min(100, S.feverGauge + 35);
-      S.forkRiskFloors = 6;
-      SFX.ko();
-      PixelFX.text(nextStair.x, nextStair.y - 34, `💰 위험 +${fg}G`, PAL.goldHi, true);
-    }
-    advanceOneStep(nextStair, true);
+    openForkChoice(nextStair, dx === -1 ? 0 : 1);
     return;
   }
 
@@ -1072,43 +1075,223 @@ function updateShopRefillUI() {
   }
 }
 
+function openForkChoice(forkStair, initialIdx = 0) {
+  clearPendingDir();
+  S.state = 'FORK_CHOICE';
+  shopOverlay.classList.add('hidden');
+  startOverlay.classList.add('hidden');
+  gameOverOverlay.classList.add('hidden');
+
+  const fg = Math.round(80 * getGoldMult());
+  const floorLabel = forkStair ? forkStair.index : (S.floor + 1);
+  const defs = [
+    {
+      id: 'safe',
+      frame: 'plum',
+      iconId: 'safe',
+      keyHint: '◀ [1]',
+      grade: '안전',
+      gradeTone: 'safe',
+      title: '안전 길',
+      statText: '+35% TIME',
+      desc: '시간 게이지를 즉시 회복하고 6칸 동안 붕괴·금 간 계단 없음',
+      subBadge: '6칸 함정 면제',
+    },
+    {
+      id: 'risk',
+      frame: 'crane',
+      iconId: 'risk',
+      keyHint: '▶ [2]',
+      grade: '특수',
+      gradeTone: 'risk',
+      title: '위험 길',
+      statText: `+${fg}G · 피버+35%`,
+      desc: '대량 골드와 피버 충전 대신 6칸 동안 시간 감소 1.35배 가속',
+      subBadge: '고위험 · 고보상',
+    },
+  ];
+  const layout = computeCardUILayout('fork', defs.length);
+  const cards = defs.map((def, i) => {
+    const sl = layout.slots[i];
+    const startY = sl.y + 92;
+    return {
+      ...def,
+      x: sl.x,
+      y: startY,
+      prevX: sl.x,
+      prevY: startY,
+      targetX: sl.x,
+      targetY: sl.y,
+      w: sl.w,
+      h: sl.h,
+      flip: 0,
+      revealDelay: 0.06 + i * 0.12,
+    };
+  });
+
+  S.cardUI = {
+    active: true,
+    mode: 'fork',
+    title: `${floorLabel}F 갈림길 선택`,
+    subtitle: 'FORK CHOICE // TIME PAUSED',
+    cards,
+    selectedIdx: initialIdx === 1 ? 1 : 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: forkStair ? forkStair.index : -1,
+    refillRect: null,
+  };
+  requestInterpSnap();
+  updateLightningButtonUI();
+}
+
 function openShop() {
   clearPendingDir();
-  S.state = 'SHOP'; S.shopRefillUsed = false;
-  document.getElementById('shopTitle').textContent = S.isBossShop ? `👑 보스 격파 보상 상점 (${S.floor}F)` : `${S.floor}층 안전 지대`;
+  S.state = 'SHOP';
+  S.shopRefillUsed = false;
+  shopOverlay.classList.add('hidden');
+  startOverlay.classList.add('hidden');
+  gameOverOverlay.classList.add('hidden');
   updateShopRefillUI();
 
   const pool = SKILL_POOL.slice().sort(() => Math.random() - 0.5);
   S.currentShopOffers = pool.slice(0, 3);
-  const cardsEl = document.getElementById('shopCards');
-  cardsEl.innerHTML = '';
 
-  S.currentShopOffers.forEach((sk, idx) => {
+  const layout = computeCardUILayout('shop', S.currentShopOffers.length);
+  const cards = S.currentShopOffers.map((sk, idx) => {
     const curLv = sk.id === 'shield' ? S.shieldStacks : S.builds[sk.id];
     const lvText = sk.id === 'shield' ? `${curLv}→${curLv + 2}스택` : `Lv.${curLv}→${curLv + 1}`;
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'shop-card';
-    btn.innerHTML = `
-      <div class="shop-icon">${sk.icon}</div>
-      <div style="flex:1;">
-        <div class="shop-card-title"><span>[${idx + 1}] ${sk.name}</span><span class="mono" style="color:#ffd952;">${lvText}</span></div>
-        <div class="shop-card-desc">${sk.desc(curLv)}</div>
-      </div>
-    `;
-    btn.addEventListener('click', () => pickSkill(sk.id));
-    cardsEl.appendChild(btn);
+    // 보스 처치 보상 상점(isBossShop)에서는 3번 슬롯을 적금 학 희귀·특수 카드로 승격
+    const isRare = S.isBossShop && idx === 2;
+    const sl = layout.slots[idx];
+    const startY = sl.y + 92;
+    return {
+      id: sk.id,
+      frame: isRare ? 'crane' : 'plum',
+      iconId: sk.id,
+      keyHint: `[${idx + 1}]`,
+      grade: isRare ? '희귀' : '일반',
+      gradeTone: isRare ? 'rare' : 'normal',
+      title: sk.name,
+      statText: lvText,
+      desc: sk.desc(curLv),
+      subBadge: isRare ? '특전 +25G · 시간+35%' : '획득 시 시간 +25%',
+      isRareBonus: isRare,
+      x: sl.x,
+      y: startY,
+      prevX: sl.x,
+      prevY: startY,
+      targetX: sl.x,
+      targetY: sl.y,
+      w: sl.w,
+      h: sl.h,
+      flip: 0,
+      revealDelay: 0.06 + idx * 0.11,
+    };
   });
-  shopOverlay.classList.remove('hidden');
+
+  S.cardUI = {
+    active: true,
+    mode: 'shop',
+    title: S.isBossShop ? `보스 격파 상점 (${S.floor}F)` : `${S.floor}F 안전 지대`,
+    subtitle: S.isBossShop ? 'BOSS REWARD // TIME PAUSED' : 'SAFE ZONE // TIME PAUSED',
+    cards,
+    selectedIdx: S.isBossShop ? 2 : 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: -1,
+    refillRect: layout.refillRect,
+  };
+  requestInterpSnap();
   updateLightningButtonUI();
 }
 
-function pickSkill(id) {
+function buyShopRefill() {
+  if (S.state !== 'SHOP' || S.shopRefillUsed || S.gold < 50) return false;
+  ensureAudio();
+  S.gold -= 50;
+  S.timeGauge = Math.min(100, S.timeGauge + 40);
+  S.shopRefillUsed = true;
+  SFX.hourglass();
+  updateShopRefillUI();
+  updatePanel();
+  return true;
+}
+
+function selectCardUIIndex(idx) {
+  const ui = S.cardUI;
+  if (!ui || !ui.active || ui.pickedIdx >= 0) return false;
+  if (idx < 0 || idx >= ui.cards.length) return false;
+  ensureAudio();
+  ui.selectedIdx = idx;
+  ui.pickedIdx = idx;
+  ui.confirmTimer = 0.20;
+  const c = ui.cards[idx];
+  c.flip = 1; // 아직 뒤집히는 중이면 즉시 앞면 공개
+  SFX.hourglass();
+  vibrate(HAPTIC_CFG.light);
+  PixelFX.burst(c.x + c.w / 2, c.y + c.h / 2, 14, [PAL.goldBright, PAL.goldMid, PAL.flash, PAL.redBright], -1.4);
+  return true;
+}
+
+function confirmCardUIChoice(picked) {
+  const ui = S.cardUI;
+  if (!ui || !ui.active || !picked) return;
+  if (ui.mode === 'fork') {
+    const forkStair = ui.forkStairIdx >= 0 ? S.stairs[ui.forkStairIdx] : null;
+    S.cardUI = createEmptyCardUI();
+    S.state = 'PLAYING';
+    if (forkStair && !forkStair.chosen) {
+      if (picked.id === 'safe') {
+        S.player.dir = -1;
+        forkStair.chosen = 'safe';
+        reanchorAfterFork(forkStair.index, forkStair.leftX);
+        S.timeGauge = Math.min(100, S.timeGauge + 35);
+        S.forkSafeFloors = 6;
+        SFX.hourglass();
+        PixelFX.text(forkStair.x, forkStair.y - 34, '안전 +35% TIME', PAL.greenBright, true);
+      } else {
+        S.player.dir = 1;
+        forkStair.chosen = 'risk';
+        reanchorAfterFork(forkStair.index, forkStair.rightX);
+        const fg = Math.round(80 * getGoldMult());
+        S.gold += fg;
+        S.feverGauge = Math.min(100, S.feverGauge + 35);
+        S.forkRiskFloors = 6;
+        SFX.ko();
+        PixelFX.text(forkStair.x, forkStair.y - 34, `위험 +${fg}G`, PAL.goldBright, true);
+      }
+      advanceOneStep(forkStair, true);
+    }
+    S.landingTimerGrace = 0.30;
+    S.landingInputGrace = 0.15;
+    S.showNextArrowHighlight = true;
+    requestInterpSnap();
+    updatePanel();
+    return;
+  }
+  pickSkill(picked.id, !!picked.isRareBonus);
+}
+
+function pickSkill(id, rareBonus = false) {
   if (S.state !== 'SHOP') return;
   if (id === 'shield') { S.shieldStacks += 2; S.builds.shieldUpgrade++; S.hadShield = true; }
   else S.builds[id]++;
-  S.timeGauge = Math.min(100, S.timeGauge + 25);
+  if (rareBonus) {
+    S.gold += Math.round(25 * getGoldMult());
+    S.timeGauge = Math.min(100, S.timeGauge + 35);
+  } else {
+    S.timeGauge = Math.min(100, S.timeGauge + 25);
+  }
+  S.cardUI = createEmptyCardUI();
   shopOverlay.classList.add('hidden');
   S.state = 'PLAYING';
+  S.landingTimerGrace = 0.30;
+  S.landingInputGrace = 0.15;
+  S.showNextArrowHighlight = true;
+  requestInterpSnap();
   updatePanel();
 }
 
@@ -1435,6 +1618,10 @@ function updateFixed(dt) {
       S.feverTimer = Math.max(0, S.feverTimer - dt);
       if (S.feverTimer === 0) restoreUnreachedMeltedEnemies();
     }
+  } else if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+    updateCardUI(dt, confirmCardUIChoice);
+    PixelFX.update();
+    return;
   } else {
     return;
   }
@@ -1896,6 +2083,11 @@ function drawPCKeyGuide() {
 
 function render() {
   resetRenderTransform();
+  if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+    renderCardUI();
+    PixelFX.render(0, 0);
+    return;
+  }
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
@@ -2058,11 +2250,42 @@ btnStart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 btnRestart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 const launchBossTest = (type) => {
   if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');
+  S.cardUI = createEmptyCardUI();
   startBossStage(type);
 };
 btnTestBoss1.addEventListener('click', () => launchBossTest('iron_giant'));
 btnTestBoss2.addEventListener('click', () => launchBossTest('slime_king'));
 btnTestBoss3.addEventListener('click', () => launchBossTest('bomb_lord'));
+
+if (btnTestForkCard) {
+  btnTestForkCard.addEventListener('click', () => {
+    ensureAudio();
+    if (balancePanel) balancePanel.classList.add('collapsed');
+    if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
+    // 75F 갈림길 계단까지 미리 생성해 74F에서 75F 갈림길 카드 UI를 즉시 시연
+    while (S.stairs.length <= FORK_OFFSET + 6) S.stairs.push(createStair(S.stairs.length));
+    S.floor = FORK_OFFSET - 1;
+    const cur = S.stairs[S.floor];
+    const forkStair = S.stairs[FORK_OFFSET];
+    if (cur && forkStair) {
+      forkStair.chosen = null;
+      S.player.x = cur.x; S.player.y = cur.y; S.cam.x = cur.x; S.cam.y = cur.y;
+      openForkChoice(forkStair, 0);
+    }
+  });
+}
+if (btnTestBossShop) {
+  btnTestBossShop.addEventListener('click', () => {
+    ensureAudio();
+    if (balancePanel) balancePanel.classList.add('collapsed');
+    if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
+    S.floor = Math.max(S.floor, BOSS_INTERVAL);
+    S.gold = Math.max(S.gold, 120);
+    S.timeGauge = Math.min(S.timeGauge, 65);
+    S.isBossShop = true;
+    openShop();
+  });
+}
 
 function flushPendingDir() {
   const d = pendingDir;
@@ -2075,6 +2298,21 @@ function dispatchDirInput(dx, nowMs = (typeof performance !== 'undefined' ? perf
   ensureAudio();
   if (dx === -1) heldDirs.left = true;
   else if (dx === 1) heldDirs.right = true;
+
+  if (S.state === 'FORK_CHOICE') {
+    clearPendingDir();
+    selectCardUIIndex(dx === -1 ? 0 : 1);
+    return;
+  }
+  if (S.state === 'SHOP') {
+    clearPendingDir();
+    const len = S.cardUI.cards.length;
+    if (len > 0 && S.cardUI.pickedIdx < 0) {
+      S.cardUI.selectedIdx = (S.cardUI.selectedIdx + (dx < 0 ? len - 1 : 1)) % len;
+      SFX.step(2);
+    }
+    return;
+  }
 
   if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
     const oppHeld = (dx === -1 && heldDirs.right) || (dx === 1 && heldDirs.left);
@@ -2120,6 +2358,10 @@ if (btnLightning) {
     e.preventDefault();
     e.stopPropagation();
     if (S.state === 'DYING') { trySkipDying(); return; }
+    if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+      selectCardUIIndex(S.cardUI.selectedIdx);
+      return;
+    }
     if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return;
     btnLightning.classList.add('pressed');
     ensureAudio();
@@ -2129,6 +2371,36 @@ if (btnLightning) {
   btnLightning.addEventListener('pointerup', upLightning);
   btnLightning.addEventListener('pointerleave', upLightning);
   btnLightning.addEventListener('pointercancel', upLightning);
+}
+
+// 캔버스 논리 좌표 변환 및 단청 카드 UI 포인터 호버/터치 선택
+function clientToCanvasLogical(e) {
+  if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+  const r = canvas.getBoundingClientRect();
+  if (!r || r.width <= 0 || r.height <= 0) return null;
+  return {
+    x: ((e.clientX - r.left) / r.width) * W,
+    y: ((e.clientY - r.top) / r.height) * H,
+  };
+}
+if (canvas) {
+  canvas.addEventListener('pointermove', (e) => {
+    if ((S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') || S.cardUI.pickedIdx >= 0) return;
+    const pt = clientToCanvasLogical(e);
+    if (!pt) return;
+    const hit = hitTestCardUI(pt.x, pt.y);
+    if (hit && hit.kind === 'card') S.cardUI.selectedIdx = hit.index;
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') return;
+    const pt = clientToCanvasLogical(e);
+    if (!pt) return;
+    const hit = hitTestCardUI(pt.x, pt.y);
+    if (!hit) return;
+    e.preventDefault();
+    if (hit.kind === 'refill') buyShopRefill();
+    else if (hit.kind === 'card') selectCardUIIndex(hit.index);
+  });
 }
 
 // 사망 연출(DYING) 중 0.60초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
@@ -2158,10 +2430,27 @@ window.addEventListener('keydown', (e) => {
     if (S.gameOverLockout <= 0 && ['Space', 'Enter', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyJ', 'KeyL'].includes(code)) startGame();
     return;
   }
+  if (S.state === 'FORK_CHOICE') {
+    if (code === 'Digit1' || code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') selectCardUIIndex(0);
+    else if (code === 'Digit2' || code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') selectCardUIIndex(1);
+    else if (code === 'Space' || code === 'Enter') selectCardUIIndex(S.cardUI.selectedIdx);
+    return;
+  }
   if (S.state === 'SHOP') {
-    if (code === 'Digit1' && S.currentShopOffers[0]) pickSkill(S.currentShopOffers[0].id);
-    else if (code === 'Digit2' && S.currentShopOffers[1]) pickSkill(S.currentShopOffers[1].id);
-    else if (code === 'Digit3' && S.currentShopOffers[2]) pickSkill(S.currentShopOffers[2].id);
+    if (code === 'Digit1' && S.cardUI.cards[0]) selectCardUIIndex(0);
+    else if (code === 'Digit2' && S.cardUI.cards[1]) selectCardUIIndex(1);
+    else if (code === 'Digit3' && S.cardUI.cards[2]) selectCardUIIndex(2);
+    else if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') {
+      const len = S.cardUI.cards.length;
+      if (len > 0 && S.cardUI.pickedIdx < 0) S.cardUI.selectedIdx = (S.cardUI.selectedIdx + len - 1) % len;
+    } else if (code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') {
+      const len = S.cardUI.cards.length;
+      if (len > 0 && S.cardUI.pickedIdx < 0) S.cardUI.selectedIdx = (S.cardUI.selectedIdx + 1) % len;
+    } else if (code === 'Space' || code === 'Enter') {
+      selectCardUIIndex(S.cardUI.selectedIdx);
+    } else if (code === 'KeyR') {
+      buyShopRefill();
+    }
     return;
   }
   if (S.state === 'PLAYING' && (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
@@ -2189,11 +2478,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-btnShopRefill.addEventListener('click', () => {
-  if (S.state !== 'SHOP' || S.shopRefillUsed || S.gold < 50) return;
-  ensureAudio(); S.gold -= 50; S.timeGauge = Math.min(100, S.timeGauge + 40); S.shopRefillUsed = true;
-  SFX.hourglass(); updateShopRefillUI(); updatePanel();
-});
+btnShopRefill.addEventListener('click', () => { buyShopRefill(); });
 
 btnGrayscale.addEventListener('click', () => {
   const on = viewportWrap.classList.toggle('grayscale-on');
@@ -2256,6 +2541,9 @@ function forEachInterpObject(fn) {
   for (const b of boss.bombs) fn(b);
   for (const pr of PixelFX.projectiles) fn(pr);
   for (const o of LightningDashFX.interpObjects()) fn(o);
+  if (S.cardUI && S.cardUI.active && S.cardUI.cards) {
+    for (const c of S.cardUI.cards) fn(c);
+  }
 }
 
 function captureInterpPrev() {
@@ -2409,7 +2697,10 @@ function syncViewport() {
       S.cam.y = cur.y;
     }
   }
-  if (res.w !== prevW || res.h !== prevH || prevIsPC !== res.isPC) requestInterpSnap();
+  if (res.w !== prevW || res.h !== prevH || prevIsPC !== res.isPC) {
+    if (S.cardUI && S.cardUI.active) syncCardUILayout(true);
+    requestInterpSnap();
+  }
   return res;
 }
 
@@ -2442,6 +2733,7 @@ export {
   DYING_CFG,
   Lighting,
   Sprites,
+  buyShopRefill,
   requestInterpSnap,
   clearPendingDir,
   collectBreakLetter,
@@ -2457,9 +2749,11 @@ export {
   handleStepInput,
   initSprites,
   notifyShieldBroken,
+  openForkChoice,
   openShop,
   releaseDirInput,
   render,
+  selectCardUIIndex,
   shopOverlay,
   showBanner,
   startGame,
