@@ -112,15 +112,17 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + S.builds.lightning * 2; }
 
-// 보스 순환(100층 주기: 100F 철갑 해태 → 200F 구미호 → 300F 불방망이 도깨비 대왕 → 400F 금두꺼비 요괴 → 순환)
-const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F → 400F … (BOSS_CYCLE 순서대로 100층 단위 순환)
+// 보스 순환(BOSS_INTERVAL마다 금두꺼비 → 도깨비 대왕 → 산군 호랑이 → 이무기) 및 보스 진입 예고 상수
+// 이벤트 주기 (층) — 보스 100층마다 (상점은 보스 처치 시에만), 갈림길은 보스 사이 중간에 배치
+const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F → 400F … (BOSS_CYCLE 순서대로)
 const BOSS_APPROACH_STEPS = 5;                // 보스 층 5계단 전부터 특수 계단 + 카운트다운
 const BOSS_CUTIN_DUR = 0.6;                   // 보스 층 도달 시 WARNING!! + 보스 이름 컷인 지속 시간(초)
 // 일반(안전 지대) 상점 비활성: 상점은 보스 처치 보상으로만 열림 (boss.js isBossShop). 다시 켜려면 SHOP_FIRST를 숫자로
 const SHOP_FIRST = Infinity, SHOP_INTERVAL = 200;
-const FORK_OFFSET = 50, FORK_INTERVAL = 100;  // 50·150·250·350F … 갈림길 (100F 보스 사이 중간)
+const FORK_OFFSET = 50, FORK_INTERVAL = 100;  // 50·150·250F … 갈림길 (보스 사이 중간)
 
-const BOSS_CYCLE = ['haetae', 'gumiho', 'iron_giant', 'golden_toad'];
+// 100F 첫 보스 금두꺼비(입문) → 도깨비 → 호랑이 → 이무기, 4종 순환
+const BOSS_CYCLE = ['gold_toad', 'iron_giant', 'slime_king', 'bomb_lord'];
 function getBossTypeForFloor(floor) {
   const idx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1) % BOSS_CYCLE.length;
   return BOSS_CYCLE[idx];
@@ -137,6 +139,29 @@ function isBossApproachFloor(idx) {
   const rem = idx % BOSS_INTERVAL;
   return rem === 0 || rem > BOSS_INTERVAL - BOSS_APPROACH_STEPS;
 }
+
+// 금두꺼비 (gold_toad): 100F 입문 보스 — 좌우 번갈아 치기(1.3x) + 항아리 방어 예고 보고 손 멈추기
+const GOLD_TOAD_CFG = {
+  baseHp: 26,
+  hpPerLoop: 22,          // 2바퀴(500F+) 체력 가산
+  firstJarDelay: 1.0,     // 개전 후 첫 항아리 예고까지 (입문: 방어 기믹을 반드시 한 번은 보게)
+  maxTime: 12.0,
+  jarCooldownMin: 2.2,
+  jarCooldownMax: 3.0,
+  jarWarnDur: 0.55,       // 볼 부풀리며 항아리 치켜듦 (예고)
+  jarGuardDur: 1.3,       // 항아리 방어 (타격 시 막힘 + 경직)
+  blockStun: 0.3,
+  altMult: 1.3,           // 좌우 번갈아 치기 보너스 (리듬 학습)
+  shieldCounter: 3.0,     // 수호 방패로 항아리 깨기 반격 피해
+  // 2바퀴(500F+) 강화: 방어 주기 단축 + 항아리를 내렸다가 기습 재방어
+  loop2CooldownMin: 1.4,
+  loop2CooldownMax: 1.9,
+  loop2WarnDur: 0.42,
+  loop2GuardDur: 1.5,
+  loop2ReraiseChance: 0.5,
+  loop2ReraiseGap: 0.4,   // 항아리를 내린 뒤 다시 들기까지 틈
+  loop2ReraiseWarn: 0.26,
+};
 
 const IRON_GIANT_CFG = {
   guardCooldownMin: 2.5,
@@ -159,7 +184,7 @@ const SANGUN_CFG = {
   telegraphDur: 0.85,
   pauseDur: 0.45,
   groggyDur: 3.2,
-  // 2바퀴(750F+) 강화: 패링 타이밍 템포 변주 (빠른 연타 / 엇박 1회 혼합)
+  // 2바퀴(700F+) 강화: 패링 타이밍 템포 변주 (빠른 연타 / 엇박 1회 혼합)
   loop2NormalPause: 0.42,
   loop2NormalTelegraph: 0.78,
   loop2FastPause: 0.22,
@@ -199,34 +224,11 @@ const BOMB_LORD_CFG = {
   throwIntervalNormal: 0.88,
   throwIntervalEnrage: 0.70,
   throwIntervalAfterDouble: 0.84,
-  // 2바퀴(900F+) 강화: 개전 즉시 분노 + 낙하 속도·투척 빈도 상승
+  // 2바퀴(800F+) 강화: 개전 즉시 분노 + 낙하 속도·투척 빈도 상승
   loop2SpeedMult: 1.38,
   loop2ThrowInterval: 0.58,
   loop2ThrowIntervalAfterDouble: 0.70,
   loop2DoubleThrowGap: 0.24,
-};
-
-// 400F 금두꺼비 요괴 (GOLDEN TOAD YOKAI): 탄성 배 스쿼시/스트레치 연타 + 황금 배 부풀리기 반동
-const GOLDEN_TOAD_CFG = {
-  baseHp: 32,
-  hpPerTier: 8,
-  maxTime: 12.0,
-  puffCooldownMin: 2.2,
-  puffCooldownMax: 2.8,
-  puffWarnDur: 0.44,
-  puffDur: 1.75,
-  stunDur: 0.25,
-  weakMult: 1.35,
-  altCritMult: 1.3,
-  weakBonusGold: 5,
-  counterBonusGold: 30,
-  // 2바퀴(800F+) 강화: 배 부풀리기 주기 단축 + 중간 반대편 굴리기 전환
-  loop2CooldownMin: 1.35,
-  loop2CooldownMax: 1.75,
-  loop2WarnDur: 0.34,
-  loop2FlipChance: 0.62,
-  loop2FlipAtRatio: 0.50,
-  loop2FlipWarnDur: 0.24,
 };
 
 // B-R-E-A-K 알파벳 수집 루프 상수 (일반 등반 구간 전용, 보스 경고·보스전 제외)
@@ -269,6 +271,7 @@ const VIEWPORT_CFG = {
 
 export {
   BOMB_LORD_CFG,
+  GOLD_TOAD_CFG,
   BOSS_APPROACH_STEPS,
   BOSS_CUTIN_DUR,
   BOSS_CYCLE,
@@ -285,7 +288,6 @@ export {
   FIXED_DT,
   FORK_INTERVAL,
   FORK_OFFSET,
-  GOLDEN_TOAD_CFG,
   HAPTIC_CFG,
   IRON_GIANT_CFG,
   LIGHTNING_CFG,

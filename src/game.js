@@ -73,10 +73,10 @@ const btnMute = document.getElementById('btnMute');
 const btnVib = document.getElementById('btnVib');
 const btnLight = document.getElementById('btnLight');
 const btnTogglePanel = document.getElementById('btnTogglePanel');
+const btnTestBoss0 = document.getElementById('btnTestBoss0');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
-const btnTestBoss4 = document.getElementById('btnTestBoss4');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
@@ -214,19 +214,6 @@ function createEmptyDying() {
   };
 }
 
-function createEmptyBossMotion() {
-  return {
-    t: 0,
-    x: 0, y: 0, prevX: 0, prevY: 0,
-    sx: 1, sy: 1, prevSx: 1, prevSy: 1,
-    rot: 0, prevRot: 0,
-    vx: 0, vy: 0, vsx: 0, vsy: 0, vr: 0,
-    dx: 0, dy: 0, baseRot: 0, baseSx: 1, baseSy: 1,
-    smash: 0, leap: 0, lunge: 0, stiff: 0, boing: 0,
-    prevGuard: 0, prevTele: 0, prevParry: 0, prevThrow: 0, prevPuff: 0,
-  };
-}
-
 S.state = 'START';
 // START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
 S.selectedTrait = 'guardian';
@@ -259,7 +246,6 @@ S.targetFlagFloor = S.bestFloor > 0 ? S.bestFloor : 20;
 S.flagPassed = false;
 S.gameOverLockout = 0;
 S.dying = createEmptyDying();
-S.bossMotion = createEmptyBossMotion();
 S.bulletImpacts = [];
 S.breakCount = 0;
 S.breakSets = 0;
@@ -579,7 +565,6 @@ function startGame() {
   S.flagPassed = false;
   S.gameOverLockout = 0;
   S.dying = createEmptyDying();
-  S.bossMotion = createEmptyBossMotion();
   S.bulletImpacts = [];
   S.breakCount = 0;
   S.breakSets = 0;
@@ -1011,7 +996,7 @@ function advanceOneStep(stair, isFork) {
     flashBorder(PAL.trapMid, 0.16);
   }
 
-  // Boss Floor Reached (100F 철갑 해태 → 200F 구미호 → 300F 불방망이 도깨비 대왕 → 400F 금두꺼비 요괴 순환, 0.6초 WARNING!! 컷인 후 시작)
+  // Boss Floor Reached (금두꺼비 → 도깨비 대왕 → 산군 호랑이 → 이무기 순환, 0.6초 WARNING!! 컷인 후 시작)
   if (S.floor >= S.nextBossFloor) {
     clearPendingDir();
     S.lastBossCountdown = 0;
@@ -1395,7 +1380,7 @@ function updateFixed(dt) {
         requestInterpSnap(); // 번개 돌진 한 칸 이동
         SFX.step(S.combo + S.autoMove.stepIdx);
         S.autoMove.stepIdx++; S.autoMove.remaining--;
-        if (S.floor >= S.nextBossFloor) S.autoMove.remaining = 0; // 100F 보스 문턱에서 돌진 정지 후 보스전 진입
+        if (S.floor >= S.nextBossFloor) S.autoMove.remaining = 0; // 보스 문턱에서 돌진 정지 후 보스전 진입 (#26)
       } else S.autoMove.remaining = 0;
 
       if (S.autoMove.remaining <= 0) {
@@ -2106,10 +2091,10 @@ const launchBossTest = (type) => {
   if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');
   startBossStage(type);
 };
-btnTestBoss1.addEventListener('click', () => launchBossTest('haetae'));
-btnTestBoss2.addEventListener('click', () => launchBossTest('gumiho'));
-btnTestBoss3.addEventListener('click', () => launchBossTest('iron_giant'));
-if (btnTestBoss4) btnTestBoss4.addEventListener('click', () => launchBossTest('golden_toad'));
+if (btnTestBoss0) btnTestBoss0.addEventListener('click', () => launchBossTest('gold_toad'));
+btnTestBoss1.addEventListener('click', () => launchBossTest('iron_giant'));
+btnTestBoss2.addEventListener('click', () => launchBossTest('slime_king'));
+btnTestBoss3.addEventListener('click', () => launchBossTest('bomb_lord'));
 
 function flushPendingDir() {
   const d = pendingDir;
@@ -2291,7 +2276,7 @@ document.getElementById('btnResetBalance').addEventListener('click', () => {
 // ---------------------------------------------------------------------
 // 렌더 보간 — 로직은 고정 60Hz, 그리기는 화면 주사율(90·120·144Hz)에 맞춰
 // 직전 스텝(prev)과 현재 스텝(curr) 사이를 선형 보간해서 끊김을 없앤다.
-// 대상: 플레이어, 카메라, 보스 모션(S.bossMotion), 보스 폭탄(boss.bombs), 이펙트 투사체(PixelFX.projectiles)
+// 대상: 플레이어, 카메라, 보스 폭탄(boss.bombs), 이펙트 투사체(PixelFX.projectiles)
 // 위치가 급변하는 순간(재시작·보스 진입/복귀·번개 돌진)은 requestInterpSnap()으로 prev = curr 스냅.
 // ---------------------------------------------------------------------
 const INTERP_SNAP_DIST = STEP_X * 3; // 한 고정 스텝에 이보다 크게 움직이면 순간이동으로 보고 보간하지 않음
@@ -2300,7 +2285,6 @@ const interp = { snap: true, px: 0, py: 0, cx: 0, cy: 0 };
 function requestInterpSnap() { interp.snap = true; }
 
 function forEachInterpObject(fn) {
-  if (S.bossMotion) fn(S.bossMotion);
   for (const b of boss.bombs) fn(b);
   for (const pr of PixelFX.projectiles) fn(pr);
   for (const o of LightningDashFX.interpObjects()) fn(o);
@@ -2310,11 +2294,7 @@ function forEachInterpObject(fn) {
 function captureInterpPrev() {
   interp.px = S.player.x; interp.py = S.player.y;
   interp.cx = S.cam.x; interp.cy = S.cam.y;
-  forEachInterpObject((o) => {
-    o.prevX = o.x; o.prevY = o.y;
-    if (o.sx !== undefined) { o.prevSx = o.sx; o.prevSy = o.sy; }
-    if (o.rot !== undefined) { o.prevRot = o.rot; }
-  });
+  forEachInterpObject((o) => { o.prevX = o.x; o.prevY = o.y; });
 }
 
 function lerpOrSnap(prev, curr, a) {
@@ -2329,28 +2309,14 @@ function renderInterpolated(a) {
   const saved = [];
   forEachInterpObject((o) => {
     if (o.prevX === undefined) return; // 이번 스텝에 새로 생긴 객체는 현재 위치 그대로
-    const hasScale = o.prevSx !== undefined && o.sx !== undefined;
-    const hasRot = o.prevRot !== undefined && o.rot !== undefined;
-    saved.push(o, o.x, o.y, hasScale ? o.sx : null, hasScale ? o.sy : null, hasRot ? o.rot : null);
+    saved.push(o, o.x, o.y);
     o.x = lerpOrSnap(o.prevX, o.x, a); o.y = lerpOrSnap(o.prevY, o.y, a);
-    if (hasScale) {
-      o.sx = o.prevSx + (o.sx - o.prevSx) * a;
-      o.sy = o.prevSy + (o.sy - o.prevSy) * a;
-    }
-    if (hasRot) {
-      o.rot = o.prevRot + (o.rot - o.prevRot) * a;
-    }
   });
   try {
     render();
   } finally {
     p.x = px; p.y = py; c.x = cx; c.y = cy;
-    for (let i = 0; i < saved.length; i += 6) {
-      const o = saved[i];
-      o.x = saved[i + 1]; o.y = saved[i + 2];
-      if (saved[i + 3] !== null) { o.sx = saved[i + 3]; o.sy = saved[i + 4]; }
-      if (saved[i + 5] !== null) { o.rot = saved[i + 5]; }
-    }
+    for (let i = 0; i < saved.length; i += 3) { saved[i].x = saved[i + 1]; saved[i].y = saved[i + 2]; }
   }
 }
 
@@ -2519,9 +2485,6 @@ export {
   DYING_CFG,
   Lighting,
   Sprites,
-  captureInterpPrev,
-  forEachInterpObject,
-  renderInterpolated,
   requestInterpSnap,
   clearPendingDir,
   collectBreakLetter,
