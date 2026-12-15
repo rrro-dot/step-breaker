@@ -2216,7 +2216,7 @@ function syncSliders() {
 }
 [slD0, slBase, slR0, slRmax].forEach((s) => s.addEventListener('input', syncSliders));
 document.getElementById('btnResetBalance').addEventListener('click', () => {
-  slD0.value = '11'; slBase.value = '1.0045'; slR0.value = '4.2'; slRmax.value = '9.0'; syncSliders();
+  slD0.value = '18'; slBase.value = '1.0026'; slR0.value = '4.2'; slRmax.value = '9.0'; syncSliders();
 });
 
 // =====================================================================
