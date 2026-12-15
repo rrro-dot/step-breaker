@@ -71,7 +71,8 @@ const PAL_KEYS = Object.keys(PAL).slice(0, 32); // 인덱스 0..31 = 32색 본�
 const PC_W = 480;      // PC 최소 논리 폭 (4:3)
 const PC_W_MAX = 640;  // PC 최대 논리 폭 (16:9) — 창 비율에 맞춰 480~640 사이로 넓혀 좌우 검정 여백 제거
 const PC_H = 360;
-const MOBILE_W = 360;
+const MOBILE_W = 360;      // 세로 모드 최소 논리 폭
+const MOBILE_W_MAX = 600;  // 세로 모드 최대 논리 폭 — 폴드 펼침·세로 태블릿처럼 덜 길쭉한 화면에서 좌우 여백 대신 폭을 넓힘
 const MIN_H = 640;
 const MAX_H = 820;
 const RES = 2;
@@ -97,10 +98,26 @@ const ctx = canvas.getContext('2d', { alpha: false });
 ctx.setTransform(RES, 0, 0, RES, 0, 0); // 기본 변환 — 다른 코드에서 setTransform/resetTransform 금지 (save/restore만 사용)
 ctx.imageSmoothingEnabled = false;
 
-function detectViewportMode(winW, winH) {
-  if (!winW || !winH) return 'mobile';
-  // 가로 화면(innerWidth > innerHeight) → PC 480×360(4:3), 세로 화면(innerHeight >= innerWidth) → 모바일/태블릿 360×Adaptive H
-  return winW > winH ? 'pc' : 'mobile';
+// 모드 판정 (히스테리시스): 가로/세로 비율 1.2 이상 → PC(가로), 1.05 이하 → 세로, 그 사이(폴드 펼침 등 거의 정사각형)는 직전 모드 유지
+// 주소창·키보드로 높이가 조금 바뀌어도 모드가 왔다 갔다 하지 않게 함. 첫 판정의 애매한 구간은 세로 모드.
+const MODE_PC_ASPECT = 1.2;
+const MODE_MOBILE_ASPECT = 1.05;
+function detectViewportMode(winW, winH, prevMode = null) {
+  if (!winW || !winH) return prevMode || 'mobile';
+  const aspect = winW / winH;
+  if (aspect >= MODE_PC_ASPECT) return 'pc';
+  if (aspect <= MODE_MOBILE_ASPECT) return 'mobile';
+  return prevMode || 'mobile';
+}
+
+/** 세로 모드 논리 크기: 길쭉하면 폭 360 + 높이 640~820, 덜 길쭉하면 높이 640 + 폭 360~600 */
+function computeMobileLogicalSize(vw, vh) {
+  if (!vw || !vh || vw <= 0 || vh <= 0) return { w: MOBILE_W, h: 780 };
+  const ratio = vh / vw;
+  if (ratio >= MIN_H / MOBILE_W) {
+    return { w: MOBILE_W, h: Math.max(MIN_H, Math.min(MAX_H, Math.round((MOBILE_W * ratio) / 2) * 2)) };
+  }
+  return { w: Math.max(MOBILE_W, Math.min(MOBILE_W_MAX, Math.round((MIN_H / ratio) / 2) * 2)), h: MIN_H };
 }
 
 function computePCLogicalWidth(availW, availH) {
@@ -160,9 +177,10 @@ function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'm
     cssW = disp.cssW;
     cssH = disp.cssH;
   } else {
-    nextW = MOBILE_W;
-    nextH = computeAdaptiveHeight(vw, vh);
-    const scale = vw > 0 ? MOBILE_W / vw : 1;
+    const ms = computeMobileLogicalSize(vw, vh);
+    nextW = ms.w;
+    nextH = ms.h;
+    const scale = vw > 0 ? nextW / vw : 1;
     nextHudTop = Math.max(0, Math.min(88, Math.round(hudTopCss * scale)));
     nextSafeBottom = Math.max(0, Math.min(88, Math.round(safeBottomCss * scale)));
   }
@@ -200,6 +218,8 @@ function rect(x, y, w, h, color) {
 }
 
 export {
+  MOBILE_W_MAX,
+  MIN_H,
   H,
   PAL,
   PAL_ALIAS,
