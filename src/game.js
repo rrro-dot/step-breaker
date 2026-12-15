@@ -40,7 +40,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
-import { LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
+import { BulletImpactFX, LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
@@ -260,6 +260,7 @@ S.flagPassed = false;
 S.gameOverLockout = 0;
 S.dying = createEmptyDying();
 S.bossMotion = createEmptyBossMotion();
+S.bulletImpacts = [];
 S.breakCount = 0;
 S.breakSets = 0;
 S.nextBreakFloor = BREAK_CFG.firstFloor;
@@ -579,6 +580,7 @@ function startGame() {
   S.gameOverLockout = 0;
   S.dying = createEmptyDying();
   S.bossMotion = createEmptyBossMotion();
+  S.bulletImpacts = [];
   S.breakCount = 0;
   S.breakSets = 0;
   S.nextBreakFloor = BREAK_CFG.firstFloor;
@@ -693,6 +695,7 @@ function performRaymanAttack(targetStair, dx) {
     vibrate(HAPTIC_CFG.light);
     PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 18, dx, false);
     PixelFX.impact(targetStair.x, targetStair.y - 14);
+    BulletImpactFX.spawnWorld(targetStair.x, targetStair.y - 14, dx, { cool: true });
     PixelFX.shieldBreakDebris(targetStair.x, targetStair.y, dx);
     Lighting.addFlash(targetStair.x, targetStair.y - 16, 140, 2.0, 'cool', 0.08, true);
     PixelFX.text(targetStair.x, targetStair.y - 38, 'CLANG!', PAL.white, true);
@@ -711,6 +714,7 @@ function performRaymanAttack(targetStair, dx) {
   PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, useKick);
   PixelFX.impact(targetStair.x, targetStair.y - 12);
   PixelFX.hitSpark(targetStair.x, targetStair.y - 12, wasHeavy);
+  BulletImpactFX.spawnWorld(targetStair.x, targetStair.y - 12, dx, { cool: false });
   Lighting.addFlash(targetStair.x, targetStair.y - 14, 125, 1.85, wasHeavy ? 'warm' : 'cool', 0.08, true);
   PixelFX.text(targetStair.x, targetStair.y - 34, wasHeavy ? 'KO!!' : (kind === 'crate' ? 'CRACK!' : 'POW!'), PAL.goldHi, true);
   grantEnemyKORewards(kind, targetStair.x, targetStair.y, dx, wasHeavy);
@@ -894,6 +898,7 @@ function handleStepInput(dx) {
       S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 7;
       SFX.feverHit(S.combo); PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, true);
       PixelFX.impact(nextStair.x, nextStair.y - 12);
+      BulletImpactFX.spawnWorld(nextStair.x, nextStair.y - 12, dx, { cool: false });
       Lighting.addFlash(nextStair.x, nextStair.y - 14, 130, 1.85, 'warm', 0.08, true);
       grantEnemyKORewards(k, nextStair.x, nextStair.y, dx, wasHeavy);
       advanceOneStep(nextStair, false);
@@ -1379,6 +1384,7 @@ function updateFixed(dt) {
           const wasHeavy = target.enemy.maxHp >= 2;
           const k = target.enemy.kind; target.enemy = null;
           PixelFX.hitSpark(target.x, target.y - 12, wasHeavy);
+          BulletImpactFX.spawnWorld(target.x, target.y - 12, target.dirFromPrev, { cool: true });
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
           Lighting.addFlash(target.x, target.y - 14, 135, 1.9, 'cool', 0.08, true);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
@@ -2015,6 +2021,7 @@ function render() {
   LightningDashFX.draw(ox, oy);
 
   ctx.restore();
+  BulletImpactFX.drawWorld(ox, oy, anchorX, anchorY, zoom);
 
   // HUD (PC 480×360 컴팩트 42px 바 / 모바일 360×H Safe Area + 60px 바)
   const ht = VIEW.hudTop;
@@ -2297,6 +2304,7 @@ function forEachInterpObject(fn) {
   for (const b of boss.bombs) fn(b);
   for (const pr of PixelFX.projectiles) fn(pr);
   for (const o of LightningDashFX.interpObjects()) fn(o);
+  for (const o of BulletImpactFX.interpObjects()) fn(o);
 }
 
 function captureInterpPrev() {

@@ -1,12 +1,14 @@
 // pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
-import { STAIR_H, STAIR_W } from './balance.js';
+import { STAIR_H, STAIR_W, VIEWPORT_CFG } from './balance.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, Sprites, drawSpriteFrame } from './game.js';
 import { createFrame, clearFrame, createFx, createAct, composite } from './vendor/pixelfx/core/index.js';
 import * as thunderclapFx from './vendor/pixelfx/fx/lightning/thunderclap.js';
 import * as lightningStrikeFx from './vendor/pixelfx/fx/lightning/lightning-strike.js';
 import * as electrifiedFx from './vendor/pixelfx/fx/lightning/electrified.js';
+import * as bulletImpact from './vendor/pixelfx/fx/impacts/bullet-impact.js';
+import * as critHit from './vendor/pixelfx/fx/impacts/crit-hit.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -23,6 +25,7 @@ const PixelFX = {
 
   clear() {
     LightningDashFX.clear();
+    BulletImpactFX.clear();
     this.particles.length = 0;
     this.rings.length = 0;
     this.smears.length = 0;
@@ -251,6 +254,7 @@ const PixelFX = {
   },
   update() {
     LightningDashFX.update();
+    BulletImpactFX.update(PFX_STEP);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx; p.y += p.vy; p.vy += (p.grav !== undefined ? p.grav : 0.18); p.life--;
@@ -735,6 +739,238 @@ const LightningDashFX = {
     }
   },
   clear() { this.dash = null; this.strikes.length = 0; this.aura = null; },
+};
+
+// =====================================================================
+// 13-C. IMPACT FX — pixelfx/fx/impacts/bullet-impact & crit-hit (320×180 공용 프레임)
+//   · createFrame(320, 180) 1장 재사용 + 일반 피격 createFx(bulletImpact, { x, y }) / 보스 막타 createFx(critHit, { x, y })
+//   · 60Hz 고정 스텝 fx.update(dt) 및 fx.done() 완료 인스턴스 자동 정리
+//   · 렌더 시 fx.draw(frame) → composite(frame, imageData.data, null) → 이진 알파·32색 PAL 스냅 → drawImage
+//   · 활성 목록은 S.bulletImpacts 공유 상태로 관리하고 각 anchor를 forEachInterpObject()에 등록해 120Hz 보간
+// =====================================================================
+const IMPACT_FX_W = 320;
+const IMPACT_FX_H = 180;
+const IMPACT_MAX = 12;
+const IMPACT_HEIGHT = 18;
+const IMPACT_CRIT_HEIGHT = 24;
+const IMPACT_SCREEN_CY_RATIO = 0.47;
+const PFX_IMPACT_WARM = () => [PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
+const PFX_IMPACT_COOL = () => [PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.goldMid, PAL.goldBright, PAL.flash];
+const PFX_CRIT_PAL = () => [PAL.ink, PAL.redDark, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
+
+function ensureImpactList() {
+  if (!Array.isArray(S.bulletImpacts)) S.bulletImpacts = [];
+  return S.bulletImpacts;
+}
+
+const BulletImpactFX = {
+  width: IMPACT_FX_W,
+  height: IMPACT_FX_H,
+  layer: null, // { w: 320, h: 180, frame, canvas, g, img }
+  seedSeq: 1,
+
+  ensureLayer() {
+    if (!this.layer) {
+      const canvas = document.createElement('canvas');
+      canvas.width = IMPACT_FX_W;
+      canvas.height = IMPACT_FX_H;
+      const g = canvas.getContext('2d');
+      this.layer = {
+        w: IMPACT_FX_W,
+        h: IMPACT_FX_H,
+        frame: createFrame(IMPACT_FX_W, IMPACT_FX_H),
+        canvas,
+        g,
+        img: g.createImageData(IMPACT_FX_W, IMPACT_FX_H),
+      };
+    }
+    return this.layer;
+  },
+
+  /** 320×180 프레임을 정수 정사각 픽셀(2×)로 논리 캔버스(W×H)에 투영하는 영역 계산 */
+  getViewportRect(centerY = H * 0.5) {
+    const scale = 2;
+    const drawW = IMPACT_FX_W * scale;
+    const drawH = IMPACT_FX_H * scale;
+    const left = Math.round((W - drawW) * 0.5);
+    const minCy = drawH * 0.5;
+    const maxCy = Math.max(minCy, H - drawH * 0.5);
+    const clampedCy = Math.max(minCy, Math.min(maxCy, centerY));
+    const top = Math.round(clampedCy - drawH * 0.5);
+    return { left, top, drawW, drawH, scale };
+  },
+
+  /** 논리 화면 좌표 (sx, sy) → 320×180 이펙트 프레임 좌표 { x, y } */
+  toEffectCoords(sx, sy, vp = this.getViewportRect()) {
+    return {
+      x: Math.round((sx - vp.left) / vp.scale),
+      y: Math.round((sy - vp.top) / vp.scale),
+    };
+  },
+
+  /** 계단 월드 좌표 → 현재 카메라 기준 논리 화면 좌표 */
+  worldToScreen(wx, wy, ox, oy, anchorX, anchorY, zoom) {
+    return {
+      sx: anchorX + (ox + wx) * zoom,
+      sy: anchorY + (oy + wy) * zoom,
+    };
+  },
+
+  _push(space, anchorX, anchorY, fxX, fxY, dx = 1, opts = {}) {
+    const list = ensureImpactList();
+    while (list.length >= IMPACT_MAX) list.shift();
+    const isCrit = opts.kind === 'crit';
+    const height = typeof opts.height === 'number' ? opts.height : (isCrit ? IMPACT_CRIT_HEIGHT : IMPACT_HEIGHT);
+    const flip = dx < 0;
+    const seed = ((S.tickCount * 13 + this.seedSeq++) & 4095) + 1;
+    const fx = isCrit
+      ? createFx(critHit, {
+        x: fxX,
+        y: fxY + height,
+        flip,
+        height,
+        aim: 0.12,
+        palette: PFX_CRIT_PAL(),
+        seed,
+      })
+      : createFx(bulletImpact, {
+        x: fxX,
+        y: fxY + height,
+        flip,
+        height,
+        palette: opts.cool ? PFX_IMPACT_COOL() : PFX_IMPACT_WARM(),
+        stone: opts.cool ? PAL.stoneLight : PAL.stoneMid,
+        seed,
+      });
+    const entry = {
+      fx,
+      kind: isCrit ? 'crit' : 'bullet',
+      space,
+      height,
+      anchor: { x: anchorX, y: anchorY, prevX: anchorX, prevY: anchorY },
+    };
+    list.push(entry);
+    return entry;
+  },
+
+  /** 보스 아레나 등 논리 화면 좌표 (sx, sy) 일반 피격 시 320×180 좌표 변환 후 생성 */
+  spawnScreen(sx, sy, dx = 1, opts = {}) {
+    const vp = this.getViewportRect(H * IMPACT_SCREEN_CY_RATIO);
+    const pt = this.toEffectCoords(sx, sy, vp);
+    return this._push('screen', sx, sy, pt.x, pt.y, dx, opts);
+  },
+
+  /** 보스 막타(HP 0 처치) 전용 crit-hit 이펙트: 보스 좌표를 320×180 좌표로 변환해 생성 */
+  spawnCrit(sx, sy, dx = 1, opts = {}) {
+    const vp = this.getViewportRect(H * IMPACT_SCREEN_CY_RATIO);
+    const pt = this.toEffectCoords(sx, sy, vp);
+    return this._push('screen', sx, sy, pt.x, pt.y, dx, { ...opts, kind: 'crit' });
+  },
+
+  /** 계단 등반 월드 좌표 (wx, wy) 적 피격 시 320×180 좌표 변환 후 생성 */
+  spawnWorld(wx, wy, dx = 1, opts = {}) {
+    const zoom = VIEW.isPC ? VIEWPORT_CFG.pcZoom : VIEWPORT_CFG.mobileZoom;
+    const anchorRatio = VIEW.isPC ? VIEWPORT_CFG.pcPlayerAnchorY : (1 - VIEWPORT_CFG.playerBottomRatio);
+    const anchorX = Math.round(W * 0.5);
+    const anchorY = Math.round(H * anchorRatio);
+    const ox = Math.round(-S.cam.x + S.cam.punchX);
+    const oy = Math.round(-S.cam.y + S.cam.punchY);
+    const scr = this.worldToScreen(wx, wy, ox, oy, anchorX, anchorY, zoom);
+    const vp = this.getViewportRect(anchorY - 40);
+    const pt = this.toEffectCoords(scr.sx, scr.sy, vp);
+    return this._push('world', wx, wy, pt.x, pt.y, dx, opts);
+  },
+
+  /** 고정 60Hz 틱 업데이트 + 종료된 이펙트 인스턴스 정리 */
+  update(dt = PFX_STEP) {
+    const list = S.bulletImpacts;
+    if (!Array.isArray(list) || list.length === 0) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const item = list[i];
+      item.fx.update(dt);
+      if (item.fx.done()) list.splice(i, 1);
+    }
+  },
+
+  /** 120Hz 보간 대상 anchor 목록 (forEachInterpObject 등록용) */
+  interpObjects() {
+    const list = S.bulletImpacts;
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) out.push(list[i].anchor);
+    return out;
+  },
+
+  /** 공용 320×180 프레임 합성 → 알파 이진화·32색 PAL 스냅 → 논리 캔버스 출력 */
+  _compositeAndBlit(vp) {
+    const L = this.ensureLayer();
+    const d = L.img.data;
+    composite(L.frame, d, null);
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < PFX_ALPHA_CUT) { d[i + 3] = 0; continue; }
+      const v = pfxNearestPal(d[i], d[i + 1], d[i + 2]);
+      d[i] = (v >> 16) & 255;
+      d[i + 1] = (v >> 8) & 255;
+      d[i + 2] = v & 255;
+      d[i + 3] = 255;
+    }
+    L.g.putImageData(L.img, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(L.canvas, vp.left, vp.top, vp.drawW, vp.drawH);
+    ctx.restore();
+  },
+
+  /** 보스 아레나 화면 공간 타격·막타 이펙트 렌더 */
+  drawScreen(ox = 0, oy = 0, centerY = H * IMPACT_SCREEN_CY_RATIO) {
+    const list = S.bulletImpacts;
+    if (!Array.isArray(list) || list.length === 0) return;
+    let drawn = false;
+    const vp = this.getViewportRect(centerY);
+    const L = this.ensureLayer();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item.space !== 'screen') continue;
+      if (!drawn) { clearFrame(L.frame); drawn = true; }
+      const pt = this.toEffectCoords(item.anchor.x + ox, item.anchor.y + oy, vp);
+      item.fx.options.x = pt.x;
+      item.fx.options.y = pt.y + item.height;
+      item.fx.draw(L.frame);
+    }
+    if (drawn) this._compositeAndBlit(vp);
+  },
+
+  /** 계단 등반 월드 공간 적 타격 이펙트 렌더 (카메라 보간과 연동) */
+  drawWorld(ox, oy, anchorX, anchorY, zoom) {
+    const list = S.bulletImpacts;
+    if (!Array.isArray(list) || list.length === 0) return;
+    let drawn = false;
+    const vp = this.getViewportRect(anchorY - 40);
+    const L = this.ensureLayer();
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item.space !== 'world') continue;
+      if (!drawn) { clearFrame(L.frame); drawn = true; }
+      const scr = this.worldToScreen(item.anchor.x, item.anchor.y, ox, oy, anchorX, anchorY, zoom);
+      const pt = this.toEffectCoords(scr.sx, scr.sy, vp);
+      item.fx.options.x = pt.x;
+      item.fx.options.y = pt.y + item.height;
+      item.fx.draw(L.frame);
+    }
+    if (drawn) this._compositeAndBlit(vp);
+  },
+
+  clear() {
+    if (Array.isArray(S.bulletImpacts)) S.bulletImpacts.length = 0;
+  },
+};
+
+/** 보스 막타(HP 0 처치) 전용 crit-hit 이펙트 핸들 (BulletImpactFX 320×180 공용 프레임 사용) */
+const CritHitFX = {
+  spawn(sx, sy, dx = 1, opts = {}) { return BulletImpactFX.spawnCrit(sx, sy, dx, opts); },
+  update(dt = PFX_STEP) { BulletImpactFX.update(dt); },
+  draw(ox = 0, oy = 0) { BulletImpactFX.drawScreen(ox, oy); },
+  clear() { BulletImpactFX.clear(); },
 };
 
 
@@ -1504,4 +1740,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { BulletImpactFX, CritHitFX, LightningDashFX, PixelFX, drawWithPose, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
