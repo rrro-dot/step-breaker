@@ -556,7 +556,7 @@ function drawBombSprite(b, ox, oy) {
     rect(pt.x + ox - sz / 2, pt.y + oy - sz / 2, sz, sz, tc);
   });
 
-  // 폭탄 본체 (18x18 픽셀 원형 실루엣, 20색 PAL 엄수)
+  // 폭탄 본체 (18x18 픽셀 원형 실루엣, 32색 PAL 엄수)
   rect(bx - 10, by - 8, 20, 16, PAL.void);
   rect(bx - 8, by - 10, 16, 20, PAL.void);
 
@@ -891,7 +891,7 @@ function renderBossArena() {
     // 전개된 거대 강철 방패 + 열린 약점 방향 표시
     if (boss.guardSide !== 0) {
       const gx = bx + boss.guardSide * 78;
-      // 거대 강철 방패 (20색 PAL: void 외곽 + steelMid 몸체 + white 하이라이트 + cyanMid 코어)
+      // 거대 강철 방패 (32색 PAL: void 외곽 + steelMid 몸체 + white 하이라이트 + cyanMid 코어)
       rect(gx - 25, by - 72, 50, 114, PAL.void);
       rect(gx - 21, by - 68, 42, 106, PAL.steelMid);
       rect(gx - 21, by - 68, 42, 8, PAL.white);
@@ -998,7 +998,7 @@ function renderBossArena() {
     const blink = S.tickCount % 6 < 3;
     const bandY = 236;
     const bandH = 112;
-    // 외곽 픽셀 테두리 + 상/하 스크롤 경고 스트라이프 (20색 PAL 엄수)
+    // 외곽 픽셀 테두리 + 상/하 스크롤 경고 스트라이프 (32색 PAL 엄수)
     rect(0, bandY - 12, W, bandH + 24, PAL.void);
     const shift = (S.tickCount * 4) % 24;
     for (let sx = -24; sx < W + 24; sx += 24) {
@@ -1033,7 +1033,7 @@ function renderBossArena() {
 }
 
 // =====================================================================
-// 11B. 보스 문턱 대기용 미니 보스 외형 명세 및 2프레임 대기 렌더러 (20색 PAL)
+// 11B. 보스 문턱 대기용 미니 보스 외형 명세 및 2프레임 대기 렌더러 (32색 PAL)
 // =====================================================================
 const MINI_BOSS_SPECS = {
   iron_giant: { body: PAL.steelMid, accent: PAL.cyanMid, eye: PAL.trapMid, crown: PAL.steelMid },

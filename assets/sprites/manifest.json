@@ -1,5 +1,14 @@
 {
-  "paletteSize": 20,
+  "paletteSize": 32,
   "alphaThreshold": 128,
-  "sheets": {}
+  "sheets": {
+    "hero": {
+      "src": "./assets/sprites/hero_sheet.png",
+      "cols": 3,
+      "rows": 2,
+      "frameW": 96,
+      "frameH": 96,
+      "res": 2
+    }
+  }
 }

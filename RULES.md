@@ -18,16 +18,28 @@
 AI 특유의 어설픈 결과물(믹셀, 흐린 외곽선, 과잉 디테일)을 원천 차단하기 위해 아래 수치를 엄격히 지킵니다.
 
 1. **단일 격자 (One Grid):**
-   * 내부 해상도 `360×640` 고정 (`imageSmoothingEnabled = false`).
-   * 확대는 정수 배율 또는 `image-rendering: pixelated`만 허용. 믹셀(서로 다른 픽셀 크기 혼용) 절대 금지.
+   * 실제 캔버스 `720×1280` (`RES = 2`), **논리 좌표는 `360×640`** 그대로. 로직·배치·procedural 도형은 논리 좌표로 그리고 기본 변환이 2배 확대함 (`imageSmoothingEnabled = false`).
+   * **신규 아트는 모두 720 격자(시트 `res`)로 제작:** 주인공 96×96(res 2 → 논리 48), 일반 적 80×80(res 2 → 논리 40), 보스 224×224(res 4, 아레나에서 scale 2 → 1:1), 계단 타일 88×32(res 2 → 논리 44×16). 그릴 때 논리 크기 = `frameW × scale ÷ res`.
+   * 원본 → 시트 변환은 `tools/quantize_sprites.py` (기본 BOX 영역 평균 축소 → 알파 이진화 → PAL 단색화).
+   * 화면 표시는 `fitCanvasToDevicePixels()`가 기기 픽셀 기준 정수 배율(0.5·1·2·3·4)을 우선 사용, 화면을 85% 미만만 채우게 되면 비정수 배율로 꽉 채움.
+   * 믹셀(서로 다른 픽셀 크기 혼용) 금지. **과도기 예외:** 기존 360 격자 procedural 도형(2디바이스 픽셀 도트)은 720 격자 아트로 순차 교체할 때까지 허용. 새로 만드는 그래픽은 360 격자로 그리지 말 것.
+   * `ctx.setTransform`/`resetTransform` 직접 호출 금지 (기본 2배 변환이 깨짐) — `save()/restore()`만 사용.
 2. **단일 팔레트 (One Palette):**
-   * **20색 고정 팔레트(`PAL`)** 외의 색상 사용 금지.
+   * **단청 오방색 32색 고정 팔레트(`PAL`)** 외의 색상 사용 금지. 색은 추가·삭제하지 말고 값만 조정 (순서 = 광원 인덱스).
+     * 무채·밤 `ink · night · stoneDark · stoneMid · stoneLight · hanji · flash` / 적 `redDark · redMid · redBright` / 흙 `woodDark · woodMid · tan`
+     * 피부 `skinShadow · skin · skinLight` / 금 `goldDark · goldMid · goldBright` / 녹 `greenDark · greenMid · greenLight · greenBright`
+     * 청 `blueDark · slate · blueMid · blueLight · blueBright` / 요괴·꽃 `violetDark · plum · violetMid · pink`
+     * 이전 네온 키(`void`, `trapMid`, `cyanMid` 등 18개)는 `PAL_ALIAS`로 새 색에 연결된 호환용. **새 코드는 32색 키만 사용.**
+     * 명도 대역: 배경 원경은 `ink·night·blueDark·stoneDark·greenDark·violetDark`, 계단은 `stoneMid`(옆)·`hanji`(윗면), 위험 신호는 `redMid·redBright`만.
+     * 광원(`lighting.js`)은 색마다 neutral·warm(횃불·불꽃)·cool(번개·달빛) 5단계 램프 3벌을 가짐. 색을 바꾸면 램프 표도 같이 확인.
    * **반투명 알파 블렌딩(`rgba`, `globalAlpha`) 금지.** 조명·피격·페이드·파티클은 모두 팔레트 내 색상 단계 교체로만 표현.
 3. **명도 분리 검수 (Grayscale Value Check):**
    * 흑백 필터(`grayscale(100%)`)를 켰을 때 **배경 < 계단 < 플레이어·적·위험 요소** 순으로 명도가 뚜렷하게 분리되어야 함.
-4. **레이맨 스타일 분리 사지 & 2~4프레임 제한:**
-   * 복잡한 8프레임 이족 보행 애니메이션 금지 (AI 프레임 일관성 오류 방지).
-   * 캐릭터는 팔다리 선 없이 **머리 · 몸통 · 흰 장갑 주먹 2개 · 운동화 2개**가 독립적으로 떠 있는 레이맨 스타일로 구현.
+4. **풀바디 캐릭터 & 동작당 2~4프레임:**
+   * 이전의 레이맨식 분리 사지(머리·몸통·떠 있는 주먹·운동화)는 테스트용 임시 캐릭터였으므로 폐기.
+   * 주인공·스킨은 팔다리가 있는 풀바디 2~3등신 도트 캐릭터 (예: 갓 쓴 꼬마 도사, 퓨전 한복 퇴마 소녀). 36px가 아닌 **96×96 시트(res 2)** 기준으로 제작.
+   * 시트 포즈 순서: IDLE · JUMP · PUNCH · KICK · HIT · DYING (6칸). 복잡한 8프레임 이족 보행 금지 — 동작당 2~4프레임 (AI 프레임 일관성 오류 방지).
+   * 실루엣 규칙: 1px 먹색 외곽선(현재 `PAL.void`) 필수, 어두운 소품(갓 등)은 밝은 테두리 1px로 밤 배경과 분리.
    * 공격 연출은 코드 회전/확대 금지 → **전용 포즈(펀치/하이킥) + 4대 타격 리액션**으로 표현.
 5. **5레이어 시차 배경 (Parallax):**
    * 하늘 → 별/달 → 원경 → 중경 → 플레이 레이어(계단·캐릭터) 순으로 대비를 높여 가독성 확보.
@@ -93,10 +105,10 @@ step-breaker/
 ├── index.html          # 캔버스 및 UI 껍데기 (레이아웃만 담당)
 ├── RULES.md            # 본 규칙서 (항상 최우선 참조)
 └── src/
-    ├── palette.js      # 20색 PAL 상수 및 정수 픽셀 드로잉 유틸
+    ├── palette.js      # 32색 PAL 상수(+이전 키 별칭), 720×1280 캔버스, 정수 픽셀 드로잉 유틸
     ├── balance.js      # 이언 슈라이더 수식, 스킬 풀, 상수
     ├── audio.js        # Web Audio API 8비트 신디사이저 (try/catch 보호)
-    ├── pixelfx.js      # 프로시저럴 이펙트 & 레이맨 캐릭터/적 렌더러
+    ├── pixelfx.js      # 프로시저럴 이펙트 & 캐릭터/적 렌더러
     ├── boss.js         # 독립 2버튼 보스 스테이지 로직 & 렌더러
     └── game.js         # 메인 루프, 계단 생성, 입력 처리, 상태 머신
 ```
@@ -113,4 +125,4 @@ step-breaker/
 1. **최소 변경 (Diff-Only):** 요청받은 모듈 파일만 수정하고, 관련 없는 파일이나 레이아웃을 임의로 재작성하지 말 것.
 2. **안전한 오디오/스토리지:** 모든 `AudioContext`와 `localStorage` 호출은 `try/catch`로 감싸 실행 차단을 방지할 것.
 3. **고정 타임스텝 유지:** 물리·타이머 업데이트는 `FIXED_DT = 1/60` 고정 스텝으로 유지해 60Hz/120Hz 기기 간 속도 차이를 없앨 것.
-4. **기능 추가 전 검증:** 새 기믹이나 보스를 추가할 때는 반드시 `RULES.md`의 20색 팔레트와 2버튼 원칙을 위배하지 않는지 먼저 확인할 것.
+4. **기능 추가 전 검증:** 새 기믹이나 보스를 추가할 때는 반드시 `RULES.md`의 32색 팔레트와 2버튼 원칙을 위배하지 않는지 먼저 확인할 것.

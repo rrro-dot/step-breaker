@@ -70,7 +70,7 @@ const btnTestBoss3 = document.getElementById('btnTestBoss3');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
-// 5B. RUNTIME PAL 20-COLOR SPRITE LOADER (SAFE PROCEDURAL FALLBACK)
+// 5B. RUNTIME PAL 32-COLOR SPRITE LOADER (SAFE PROCEDURAL FALLBACK)
 // =====================================================================
 const Sprites = {
   manifestUrl: './assets/sprites/manifest.json',
@@ -84,7 +84,8 @@ const Sprites = {
     const rows = Math.max(1, Math.round(meta.rows || 1));
     const frameW = Math.max(1, Math.round(meta.frameW || (img.width ? img.width / cols : 32)));
     const frameH = Math.max(1, Math.round(meta.frameH || (img.height ? img.height / rows : 32)));
-    this.sheets[key] = { img, cols, rows, frameW, frameH, loaded: true };
+    const res = Math.max(1, Number(meta.res) || 1);
+    this.sheets[key] = { img, cols, rows, frameW, frameH, res, loaded: true };
   },
 
   clear() {
@@ -119,6 +120,7 @@ function initSprites() {
           rows: Math.max(1, Math.round(meta.rows || 1)),
           frameW: Math.max(1, Math.round(meta.frameW || 32)),
           frameH: Math.max(1, Math.round(meta.frameH || 32)),
+          res: Math.max(1, Number(meta.res) || 1), // 시트 픽셀 ÷ 논리 픽셀 (고해상도 시트는 2 이상)
           loaded: false,
         };
         Sprites.sheets[key] = entry;
@@ -149,16 +151,19 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
   const sx = (frameIdx % entry.cols) * fw;
   const sy = Math.floor(frameIdx / entry.cols) * fh;
 
+  // 논리 크기 = 시트 픽셀 × scale ÷ res (res 2 시트는 720×1280 캔버스에 1:1 디바이스 픽셀로 찍힘)
+  const scale = Math.max(1, Math.round(opts.scale || 1));
+  const res = entry.res || 1;
+  const dw = Math.max(1, Math.round(opts.w || (fw * scale) / res));
+  const dh = Math.max(1, Math.round(opts.h || (fh * scale) / res));
+
   // 실시간 2D 노말 맵 광원이 활성화된 경우 시트 프레임 1회 베이킹 후 drawLitSprite로 출력
   if (opts.lit !== false && sheetKey !== 'tiles') {
     const cacheKey = `sheet_${sheetKey}_${frameIdx}_${fw}x${fh}`;
     const baked = bakeSheetFrame(cacheKey, entry.img, sx, sy, fw, fh);
-    if (baked && drawLitSprite(baked, cx, bottomY, opts)) return true;
+    if (baked && drawLitSprite(baked, cx, bottomY, { ...opts, w: dw, h: dh })) return true;
   }
 
-  const scale = Math.max(1, Math.round(opts.scale || 1));
-  const dw = Math.max(1, Math.round(opts.w || fw * scale));
-  const dh = Math.max(1, Math.round(opts.h || fh * scale));
   const dx = Math.round(cx - dw / 2);
   const dy = Math.round(bottomY - dh);
 
@@ -1423,7 +1428,7 @@ function updateFixed(dt) {
 }
 
 // =====================================================================
-// 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (20-COLOR PAL)
+// 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (32-COLOR PAL)
 // =====================================================================
 function drawFeverBackdrop() {
   // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)
@@ -2176,6 +2181,28 @@ function loop(ts) {
   renderInterpolated(acc / FIXED_DT);
   requestAnimationFrame(loop);
 }
+
+// ---------------------------------------------------------------------
+// 화면 배율 — 720×1280 캔버스를 기기 픽셀 기준 정수 배율(0.5·1·2·3·4배)로 표시해 도트 굵기를 고르게 유지.
+// 정수 배율로 맞추면 화면의 85% 미만만 쓰게 되는 경우(대부분의 폰)에는 꽉 채우는 비정수 배율을 사용.
+// ---------------------------------------------------------------------
+function fitCanvasToDevicePixels() {
+  const cv = ctx.canvas;
+  const dpr = window.devicePixelRatio || 1;
+  const availW = viewportWrap.clientWidth, availH = viewportWrap.clientHeight;
+  if (!availW || !availH) return;
+  const fit = Math.min((availW * dpr) / cv.width, (availH * dpr) / cv.height);
+  let k = fit;
+  const steps = [0.5, 1, 2, 3, 4].filter((c) => c <= fit + 1e-6);
+  if (steps.length && steps[steps.length - 1] / fit >= 0.85) k = steps[steps.length - 1];
+  cv.style.width = `${(cv.width * k) / dpr}px`;
+  cv.style.height = `${(cv.height * k) / dpr}px`;
+}
+try {
+  fitCanvasToDevicePixels();
+  window.addEventListener('resize', fitCanvasToDevicePixels);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitCanvasToDevicePixels).observe(viewportWrap);
+} catch (e) {}
 
 ensureStairs();
 S.player.x = S.stairs[0].x;

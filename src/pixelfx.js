@@ -4,7 +4,7 @@ import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, drawSpriteFrame } from './game.js';
 
 // =====================================================================
-// 4. PROCEDURAL PIXELFX SYSTEM (PAL 20-COLOR OPAQUE RECT OVERLAYS)
+// 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
 // =====================================================================
 const PixelFX = {
   particles: [],
@@ -216,7 +216,7 @@ const PixelFX = {
       ctx.strokeRect(Math.round(ox + r.x - r.r), Math.round(oy + r.y - r.r), Math.round(r.r * 2), Math.round(r.r * 2));
     });
 
-    // 지그재그 번개 돌진 낙뢰 (PAL 20색 불투명 사각형 계단 스트로브)
+    // 지그재그 번개 돌진 낙뢰 (PAL 32색 불투명 사각형 계단 스트로브)
     this.bolts.forEach((b) => {
       const bx = Math.round(ox + b.x);
       const y0 = Math.round(oy + b.topY);
@@ -270,7 +270,7 @@ const PixelFX = {
       rect(bx - 4, y1 - 4, 8, 8, PAL.white);
     });
 
-    // 초승달 베기 잔상 (PAL 20색 불투명 픽셀 아크 애니메이션)
+    // 초승달 베기 잔상 (PAL 32색 불투명 픽셀 아크 애니메이션)
     this.smears.forEach((s) => {
       const d = s.dir;
       const age = (s.maxLife || 6) - s.life; // 0..5
