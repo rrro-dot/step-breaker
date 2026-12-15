@@ -36,6 +36,7 @@ import {
   pickPatternChunk,
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
+import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
@@ -61,6 +62,7 @@ const btnShopRefill = document.getElementById('btnShopRefill');
 const btnGrayscale = document.getElementById('btnGrayscale');
 const btnMute = document.getElementById('btnMute');
 const btnVib = document.getElementById('btnVib');
+const btnLight = document.getElementById('btnLight');
 const btnTogglePanel = document.getElementById('btnTogglePanel');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
@@ -146,6 +148,14 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
   const fh = entry.frameH;
   const sx = (frameIdx % entry.cols) * fw;
   const sy = Math.floor(frameIdx / entry.cols) * fh;
+
+  // 실시간 2D 노말 맵 광원이 활성화된 경우 시트 프레임 1회 베이킹 후 drawLitSprite로 출력
+  if (opts.lit !== false && sheetKey !== 'tiles') {
+    const cacheKey = `sheet_${sheetKey}_${frameIdx}_${fw}x${fh}`;
+    const baked = bakeSheetFrame(cacheKey, entry.img, sx, sy, fw, fh);
+    if (baked && drawLitSprite(baked, cx, bottomY, opts)) return true;
+  }
+
   const scale = Math.max(1, Math.round(opts.scale || 1));
   const dw = Math.max(1, Math.round(opts.w || fw * scale));
   const dh = Math.max(1, Math.round(opts.h || fh * scale));
@@ -272,6 +282,21 @@ function toggleVibration() {
   updateVibButtonUI();
   if (S.vibEnabled) vibrate(HAPTIC_CFG.light);
   return S.vibEnabled;
+}
+
+Lighting.loadPref();
+
+function updateLightButtonUI() {
+  if (!btnLight) return;
+  btnLight.classList.toggle('active', Lighting.enabled);
+  btnLight.setAttribute('aria-pressed', Lighting.enabled ? 'true' : 'false');
+  btnLight.textContent = Lighting.enabled ? '💡 광원: ON' : '🌑 광원: OFF';
+}
+
+function toggleLighting() {
+  Lighting.setEnabled(!Lighting.enabled);
+  updateLightButtonUI();
+  return Lighting.enabled;
 }
 
 // 80ms 동시 입력(◀+▶) 버퍼 (번개 게이지 100%일 때만 활성화해 오입력 실수 판정 차단)
@@ -510,6 +535,7 @@ function startGame() {
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
   S.borderFlash.timer = 0; S.banner.timer = 0; S.hitStopTimer = 0;
   PixelFX.clear();
+  Lighting.clearFlashes();
 
   ensureStairs();
   S.player = { x: S.stairs[0].x, y: S.stairs[0].y, dir: S.stairs[1].dirFromPrev, animState: 'IDLE', animTimer: 0, stepParity: 0, hitFlash: 0, lungeX: 0 };
@@ -566,6 +592,7 @@ function triggerManualLightningDash() {
   vibrate(HAPTIC_CFG.heavy);
   flashBorder(PAL.goldHi, 0.30);
   PixelFX.lightningStrike(S.player.x, S.player.y - 6, S.player.y - 280);
+  Lighting.addFlash(S.player.x, S.player.y - 18, 175, 2.0, 'cool', 0.08, true);
   PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
   PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
   PixelFX.text(S.player.x, S.player.y - 44, '⚡ THUNDER DASH!', PAL.goldHi, true);
@@ -612,6 +639,7 @@ function performRaymanAttack(targetStair, dx) {
     PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 18, dx, false);
     PixelFX.impact(targetStair.x, targetStair.y - 14);
     PixelFX.shieldBreakDebris(targetStair.x, targetStair.y, dx);
+    Lighting.addFlash(targetStair.x, targetStair.y - 16, 140, 2.0, 'cool', 0.08, true);
     PixelFX.text(targetStair.x, targetStair.y - 38, 'CLANG!', PAL.white, true);
     return;
   }
@@ -628,6 +656,7 @@ function performRaymanAttack(targetStair, dx) {
   PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, useKick);
   PixelFX.impact(targetStair.x, targetStair.y - 12);
   PixelFX.hitSpark(targetStair.x, targetStair.y - 12, wasHeavy);
+  Lighting.addFlash(targetStair.x, targetStair.y - 14, 125, 1.85, wasHeavy ? 'warm' : 'cool', 0.08, true);
   PixelFX.text(targetStair.x, targetStair.y - 34, wasHeavy ? 'KO!!' : (kind === 'crate' ? 'CRACK!' : 'POW!'), PAL.goldHi, true);
   grantEnemyKORewards(kind, targetStair.x, targetStair.y, dx, wasHeavy);
 
@@ -808,8 +837,9 @@ function handleStepInput(dx) {
       const wasHeavy = nextStair.enemy.maxHp >= 2;
       const k = nextStair.enemy.kind; nextStair.enemy = null;
       S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 7;
-      SFX.feverHit(S.combo); PixelFX.smear(S.player.x + dx * 12, S.player.y - 16, dx, true);
+      SFX.feverHit(S.combo); PixelFX.crescentSlash(S.player.x + dx * 12, S.player.y - 16, dx, true);
       PixelFX.impact(nextStair.x, nextStair.y - 12);
+      Lighting.addFlash(nextStair.x, nextStair.y - 14, 130, 1.85, 'warm', 0.08, true);
       grantEnemyKORewards(k, nextStair.x, nextStair.y, dx, wasHeavy);
       advanceOneStep(nextStair, false);
       return;
@@ -1129,6 +1159,7 @@ function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
 // =====================================================================
 function updateFixed(dt) {
   S.tickCount++;
+  Lighting.update(dt);
   if (S.gameOverLockout > 0) S.gameOverLockout = Math.max(0, S.gameOverLockout - dt);
   if (S.borderFlash.timer > 0) S.borderFlash.timer = Math.max(0, S.borderFlash.timer - dt);
   if (S.banner.timer > 0) S.banner.timer = Math.max(0, S.banner.timer - dt);
@@ -1285,6 +1316,7 @@ function updateFixed(dt) {
           const k = target.enemy.kind; target.enemy = null;
           PixelFX.hitSpark(target.x, target.y - 12, wasHeavy);
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
+          Lighting.addFlash(target.x, target.y - 14, 135, 1.9, 'cool', 0.08, true);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
         } else if (S.autoMove.stepIdx % 3 === 0) {
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
@@ -1601,6 +1633,8 @@ function drawBossDungeonArch(s, ox, oy) {
     }
     // 기둥 가장자리 반사 픽셀 틱 (알파 없이 팔레트 색 교체)
     rect(tx - side * 7, ty - 4, 2, 6, phase === 0 ? PAL.flameMid : PAL.goldMid);
+    // 광원 1: 던전 입구 양옆 횃불 일렁이는 난색(warm) 점광원 등록
+    Lighting.addLight(tx, ty - 6, 145, phase === 0 ? 1.55 : 1.18, 'warm', 36);
   }
 }
 
@@ -1778,6 +1812,23 @@ function render() {
 
   const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(H * 0.68 - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
+
+  // 실시간 2D 점광원 수집 시작 (광원 1: 던전 횃불은 0패스에서 자동 등록, 광원 3: 번개/피버, 광원 4: 타격 섬광)
+  Lighting.beginFrame();
+  if (S.state === 'AUTO_MOVE' || S.lightningBolt.timer > 0) {
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 185, 1.95, 'cool', 42);
+  } else if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+    const pulse = ((S.tickCount >> 2) & 1) ? 0.85 : 0.55;
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 92, pulse, 'cool', 38);
+  }
+  for (let bi = 0; bi < PixelFX.bolts.length; bi++) {
+    const bolt = PixelFX.bolts[bi];
+    Lighting.addLight(ox + bolt.x, oy + bolt.y - 18, 150, 1.7, 'cool', 42);
+  }
+  if (S.feverTimer > 0) {
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 175, 1.65, 'warm', 44);
+  }
+  Lighting.applyFlashes(ox, oy, true);
 
   const isTele = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
   const wSteps = getWarpSteps();
@@ -2045,6 +2096,9 @@ btnMute.addEventListener('click', () => {
 if (btnVib) {
   btnVib.addEventListener('click', () => { toggleVibration(); });
 }
+if (btnLight) {
+  btnLight.addEventListener('click', () => { toggleLighting(); });
+}
 btnTogglePanel.addEventListener('click', () => balancePanel.classList.toggle('collapsed'));
 
 const slD0 = document.getElementById('slD0'), slBase = document.getElementById('slBase'),
@@ -2130,12 +2184,14 @@ S.player.dir = S.stairs[1].dirFromPrev;
 S.cam.x = S.player.x;
 S.cam.y = S.player.y;
 updateVibButtonUI();
+updateLightButtonUI();
 updatePanel();
 initSprites();
 requestAnimationFrame(loop);
 
 export {
   DYING_CFG,
+  Lighting,
   Sprites,
   requestInterpSnap,
   clearPendingDir,
@@ -2159,6 +2215,7 @@ export {
   showBanner,
   startGame,
   startOverlay,
+  toggleLighting,
   toggleVibration,
   triggerGameOver,
   triggerManualLightningDash,

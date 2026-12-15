@@ -1,5 +1,6 @@
 // pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
 import { H, PAL, W, ctx, rect } from './palette.js';
+import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, drawSpriteFrame } from './game.js';
 
 // =====================================================================
@@ -624,7 +625,46 @@ function drawRaymanHero(sx, sy) {
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
   const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
-  const drewSprite = drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
+  let drewSprite = drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, { flipX: d === -1 });
+
+  // 외부 시트 미로드 시에도 노말 맵 실시간 픽셀 광원 적용 (프로시저럴 레이맨 히어로 1회 베이킹 캐시)
+  if (!drewSprite) {
+    const steel = S.builds.steelBoots > 0 ? 1 : 0;
+    const hit = S.player.hitFlash > 0 ? 1 : 0;
+    const key = `proc_hero_${poseIdx}_${steel}_${hit}`;
+    const baked = bakeProceduralSprite(key, 70, 44, (pRect) => {
+      const bx = 35, by = 42;
+      // 뒤쪽 운동화
+      pRect(bx - 15, by - 8, 12, 8, PAL.void);
+      pRect(bx - 14, by - 7, 10, 4, PAL.trapMid);
+      pRect(bx - 14, by - 3, 10, 2, PAL.white);
+      // 앞쪽 운동화 (하이킥 시 전방 확장)
+      const fsx = isKick ? bx + 24 : bx + 8;
+      const fsy = isKick ? by - 19 : by - 7;
+      pRect(fsx - 7, fsy - 2, 14, 9, PAL.void);
+      pRect(fsx - 6, fsy - 1, 12, 5, steel ? PAL.cyanMid : PAL.trapMid);
+      pRect(fsx - 6, fsy + 4, 12, 2, PAL.white);
+      // 몸통
+      pRect(bx - 9, by - 24, 18, 15, PAL.void);
+      pRect(bx - 7, by - 22, 14, 11, hit ? PAL.white : PAL.cyanMid);
+      pRect(bx - 5, by - 20, 10, 4, PAL.white);
+      // 머리
+      const hx = bx - 7 + (isPunch ? 2 : 0), hy = by - 37;
+      pRect(hx - 2, hy - 2, 18, 14, PAL.void);
+      pRect(hx, hy, 14, 10, PAL.flameHi);
+      pRect(hx, hy, 14, 3, PAL.trapMid);
+      pRect(hx + 7, hy + 4, 2, 4, PAL.void);
+      pRect(hx + 10, hy + 4, 2, 4, PAL.void);
+      // 뒤쪽 흰 장갑 주먹
+      pRect(bx - 18, by - 22, 10, 10, PAL.void);
+      pRect(bx - 17, by - 21, 8, 8, PAL.white);
+      // 앞쪽 흰 장갑 주먹 (펀치 시 전방 돌진)
+      const ffx = isPunch ? bx + 27 : bx + 13;
+      pRect(ffx - 6, by - 23, 12, 12, PAL.void);
+      pRect(ffx - 5, by - 22, 10, 10, PAL.white);
+    });
+    drewSprite = drawLitSprite(baked, cx, cy + yOff + 2, { flipX: d === -1, whiteFlash: false });
+  }
 
   if (!drewSprite) {
     // 2 Floating Red Sneakers (No Legs!)
@@ -680,6 +720,65 @@ function drawRaymanHero(sx, sy) {
   }
 }
 
+function getBakedProcEnemy(kind, hp, meltedByFever) {
+  if (kind === 'crate') {
+    return bakeProceduralSprite('proc_enemy_crate', 26, 24, (pRect) => {
+      pRect(0, 0, 26, 24, PAL.void);
+      pRect(2, 2, 22, 20, PAL.goldBot);
+      pRect(4, 4, 18, 16, PAL.woodDark);
+      pRect(4, 10, 18, 4, PAL.goldMid);
+    });
+  }
+  if (kind === 'slime') {
+    return bakeProceduralSprite('proc_enemy_slime', 26, 19, (pRect) => {
+      pRect(0, 0, 26, 19, PAL.void);
+      pRect(2, 2, 22, 15, PAL.limeMid);
+      pRect(4, 4, 16, 4, PAL.limeHi);
+      pRect(7, 7, 3, 4, PAL.void);
+      pRect(16, 7, 3, 4, PAL.void);
+    });
+  }
+  if (hp >= 2) {
+    return bakeProceduralSprite('proc_enemy_goblin_armored', 34, 38, (pRect) => {
+      pRect(0, 0, 4, 6, PAL.white);
+      pRect(30, 0, 4, 6, PAL.white);
+      pRect(2, 6, 30, 32, PAL.void);
+      pRect(4, 8, 26, 28, PAL.steelMid);
+      pRect(8, 13, 18, 4, PAL.void);
+      pRect(10, 14, 3, 2, PAL.trapMid);
+      pRect(21, 14, 3, 2, PAL.trapMid);
+    });
+  }
+  if (meltedByFever) {
+    return bakeProceduralSprite('proc_enemy_goblin_fever', 24, 24, (pRect) => {
+      pRect(0, 0, 24, 24, PAL.flameMid);
+      pRect(2, 2, 20, 20, PAL.flameHi);
+    });
+  }
+  return bakeProceduralSprite('proc_enemy_goblin_broken', 22, 24, (pRect) => {
+    pRect(0, 0, 22, 24, PAL.void);
+    pRect(2, 2, 18, 20, PAL.mintMid);
+    pRect(5, 6, 3, 3, PAL.void);
+    pRect(14, 6, 3, 3, PAL.void);
+  });
+}
+
+function drawEnemyBadge(e, rx, sy, topOff) {
+  if (e.kind === 'crate' || e.kind === 'slime') return;
+  if (e.hp >= 2) {
+    rect(rx - 14, sy - topOff - 19, 28, 12, PAL.void); rect(rx - 13, sy - topOff - 18, 26, 10, PAL.steelMid);
+    ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+    ctx.fillText('🛡️2', rx, sy - topOff - 10);
+  } else if (e.meltedByFever) {
+    rect(rx - 18, sy - topOff - 17, 36, 11, PAL.void); rect(rx - 17, sy - topOff - 16, 34, 9, PAL.flameMid);
+    ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.fillText('🔥1HIT', rx, sy - topOff - 9);
+  } else {
+    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
+    ctx.fillText('♥', rx, sy - topOff - 5);
+  }
+}
+
 function drawEnemy(e, sx, sy) {
   const rx = sx + Math.round(e.recoilX) + (e.hurtTimer > 0 ? (S.tickCount % 2 === 0 ? 2 : -2) : 0);
   const wFlash = e.whiteFlash > 0;
@@ -688,25 +787,21 @@ function drawEnemy(e, sx, sy) {
   const isBrokenGoblin = e.kind !== 'crate' && e.kind !== 'slime' && e.hp < 2 && !e.meltedByFever;
   const trembleX = isBrokenGoblin ? (S.tickCount % 4 < 2 ? 1 : -1) : 0;
   const enemySlot = e.kind === 'crate' ? 0 : e.kind === 'slime' ? 1 : (e.hp >= 2 ? 2 : 3);
-  if (drawSpriteFrame('enemies', enemySlot, rx + trembleX, sy + 1)) {
+  if (drawSpriteFrame('enemies', enemySlot, rx + trembleX, sy + 1, { whiteFlash: wFlash })) {
     if (wFlash) {
       // 피격 시 불투명 PAL.white 십자 플래시 스트립 (반투명 금지)
       rect(rx - 14, sy - 18, 28, 4, PAL.white);
       rect(rx - 2, sy - 30, 4, 28, PAL.white);
-    } else if (e.kind !== 'crate' && e.kind !== 'slime') {
-      if (e.hp >= 2) {
-        rect(rx - 14, sy - 47, 28, 12, PAL.void); rect(rx - 13, sy - 46, 26, 10, PAL.steelMid);
-        ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-        ctx.fillText('🛡️2', rx, sy - 38);
-      } else if (e.meltedByFever) {
-        rect(rx - 18, sy - 45, 36, 11, PAL.void); rect(rx - 17, sy - 44, 34, 9, PAL.flameMid);
-        ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-        ctx.fillText('🔥1HIT', rx, sy - 37);
-      } else {
-        ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
-        ctx.fillText('♥', rx, sy - 34);
-      }
+    } else {
+      drawEnemyBadge(e, rx, sy, 28);
     }
+    return;
+  }
+
+  // 외부 시트 미로드 시 노말 맵 베이킹 프로시저럴 적 + 실시간 광원 렌더링
+  const bakedEnemy = getBakedProcEnemy(e.kind, e.hp, e.meltedByFever);
+  if (drawLitSprite(bakedEnemy, rx + trembleX, sy + 2, { whiteFlash: wFlash })) {
+    if (!wFlash) drawEnemyBadge(e, rx, sy, e.hp >= 2 ? 28 : 20);
     return;
   }
 
@@ -732,17 +827,13 @@ function drawEnemy(e, sx, sy) {
     if (!wFlash) {
       rect(x - 4, y - 6, 4, 6, PAL.white); rect(x + 26, y - 6, 4, 6, PAL.white);
       rect(x + 4, y + 5, 18, 4, PAL.void); rect(x + 6, y + 6, 3, 2, PAL.trapMid); rect(x + 17, y + 6, 3, 2, PAL.trapMid);
-      rect(rx - 14, y - 19, 28, 12, PAL.void); rect(rx - 13, y - 18, 26, 10, PAL.steelMid);
-      ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-      ctx.fillText('🛡️2', rx, y - 10);
+      drawEnemyBadge(e, rx, sy, 28);
     }
   } else if (e.meltedByFever) {
     const x = rx - 10, y = sy - 20;
     rect(x - 2, y - 2, 24, 24, PAL.flameMid);
     rect(x, y, 20, 20, wFlash ? PAL.white : PAL.flameHi);
-    rect(rx - 18, y - 17, 36, 11, PAL.void); rect(rx - 17, y - 16, 34, 9, PAL.flameMid);
-    ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-    ctx.fillText('🔥1HIT', rx, y - 9);
+    drawEnemyBadge(e, rx, sy, 20);
   } else {
     // Armor Broken -> Naked Trembling Goblin
     const sh = S.tickCount % 4 < 2 ? 1 : -1;
@@ -751,8 +842,7 @@ function drawEnemy(e, sx, sy) {
     rect(x, y, 18, 20, wFlash ? PAL.white : PAL.mintMid);
     if (!wFlash) {
       rect(x + 3, y + 4, 3, 3, PAL.void); rect(x + 12, y + 4, 3, 3, PAL.void);
-      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
-      ctx.fillText('♥', rx, y - 5);
+      drawEnemyBadge(e, rx, sy, 20);
     }
   }
 }
