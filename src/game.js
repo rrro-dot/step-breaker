@@ -73,6 +73,7 @@ const btnMute = document.getElementById('btnMute');
 const btnVib = document.getElementById('btnVib');
 const btnLight = document.getElementById('btnLight');
 const btnTogglePanel = document.getElementById('btnTogglePanel');
+const btnTestBoss0 = document.getElementById('btnTestBoss0');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
@@ -990,7 +991,7 @@ function advanceOneStep(stair, isFork) {
     flashBorder(PAL.trapMid, 0.16);
   }
 
-  // Boss Floor Reached (철갑 거인 → 슬라임 킹 → 폭탄 군주 순환, 0.6초 WARNING!! 컷인 후 시작)
+  // Boss Floor Reached (금두꺼비 → 도깨비 대왕 → 산군 호랑이 → 이무기 순환, 0.6초 WARNING!! 컷인 후 시작)
   if (S.floor >= S.nextBossFloor) {
     clearPendingDir();
     S.lastBossCountdown = 0;
@@ -2082,6 +2083,7 @@ const launchBossTest = (type) => {
   if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');
   startBossStage(type);
 };
+if (btnTestBoss0) btnTestBoss0.addEventListener('click', () => launchBossTest('gold_toad'));
 btnTestBoss1.addEventListener('click', () => launchBossTest('iron_giant'));
 btnTestBoss2.addEventListener('click', () => launchBossTest('slime_king'));
 btnTestBoss3.addEventListener('click', () => launchBossTest('bomb_lord'));

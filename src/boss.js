@@ -1,9 +1,11 @@
-// boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러 (한국 설화 3종 · 32색 단청 팔레트)
+// boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러 (한국 설화 4종 · 32색 단청 팔레트)
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
 import {
   BOSS_CUTIN_DUR,
   BOSS_INTERVAL,
   BOMB_LORD_CFG,
+  BOSS_CYCLE,
+  GOLD_TOAD_CFG,
   IRON_GIANT_CFG,
   SANGUN_CFG,
   VIEWPORT_CFG,
@@ -46,6 +48,7 @@ function resolveBossSpriteSlot(bossType) {
   const sheet = Sprites.sheets.boss;
   if (!sheet || !sheet.loaded) return -1;
   const total = (sheet.cols || 1) * (sheet.rows || 1);
+  if (bossType === 'gold_toad') return -1; // 금두꺼비는 전용 시트(boss_toad) 사용
   if (total === 1) return bossType === 'bomb_lord' ? 0 : -1;
   if (bossType === 'iron_giant') return 0;
   if (bossType === 'slime_king') return 1;
@@ -66,8 +69,24 @@ let boss = {
   bombs: [], enraged: false, throwCooldown: 0.25, queuedThrow: null,
   kickStreak: 0, throwAnimDir: 0, throwAnimTimer: 0, lastThrowLane: 0, doubleToggle: true,
   zoneFlashL: 0, zoneFlashR: 0,
+  // 금두꺼비 (gold_toad) 항아리 방어 상태
+  jarPhase: 'IDLE', jarTimer: 0, jarCooldown: 2.4, jarBlockFlash: 0, jarReraised: false, jarShortWarn: false,
+  toadHurt: 0, toadHurtFrame: 1,
   engagedGateFloor: 0,
 };
+
+// 금두꺼비 시트 칸 (tools/build_toad_boss.py LAYOUT과 일치)
+const TOAD_FRAME = {
+  idle: 0, flinch: 1, wince: 2, blown: 3, dizzy: 4,
+  jarRaise: 5, jarHold: 6, jarBlock: 7, jarStrain: 8,
+  ko: [9, 10, 11, 12], roar: 13,
+};
+
+function rollJarCooldown(loop = boss.loop) {
+  const min = loop >= 1 ? GOLD_TOAD_CFG.loop2CooldownMin : GOLD_TOAD_CFG.jarCooldownMin;
+  const max = loop >= 1 ? GOLD_TOAD_CFG.loop2CooldownMax : GOLD_TOAD_CFG.jarCooldownMax;
+  return min + Math.random() * (max - min);
+}
 
 function rollGuardCooldown(loop = boss.loop) {
   const min = loop >= 1 ? IRON_GIANT_CFG.loop2CooldownMin : IRON_GIANT_CFG.guardCooldownMin;
@@ -95,7 +114,7 @@ function queueNextSangunStrike(afterMiss = false) {
     boss.attackPauseTimer = afterMiss ? 0.55 : SANGUN_CFG.pauseDur;
     return;
   }
-  // 2바퀴(750F+): 3회 패링 세트 안에 빠른 연타(fast) 또는 엇박(delay)을 최소 1회 자연스럽게 혼합
+  // 2바퀴(700F+): 3회 패링 세트 안에 빠른 연타(fast) 또는 엇박(delay)을 최소 1회 자연스럽게 혼합
   let nextTempo = 'normal';
   if (!boss.loop2VariantUsed && boss.parryCount >= 1) {
     nextTempo = Math.random() < 0.5 ? 'fast' : 'delay';
@@ -140,34 +159,45 @@ function startBossStage(bossType, loopOverride = null) {
   const computedLoop = getBossLoopForFloor(S.floor);
   const bossLoop = typeof loopOverride === 'number' && loopOverride >= 0 ? loopOverride : computedLoop;
   const baseTier = Math.max(1, Math.floor(S.floor / BOSS_INTERVAL)); // n번째 보스 = n단계 (테스트 버튼은 1단계)
+  const cycleIdx = Math.max(0, BOSS_CYCLE.indexOf(bossType));
   const tier = typeof loopOverride === 'number' && loopOverride > 0
-    ? Math.max(baseTier, loopOverride * 3 + (bossType === 'iron_giant' ? 1 : bossType === 'slime_king' ? 2 : 3))
+    ? Math.max(baseTier, loopOverride * BOSS_CYCLE.length + cycleIdx + 1)
     : baseTier;
+  // 기존 3종 체력 곡선 유지: 금두꺼비가 앞에 끼면서 한 칸씩 밀린 단계를 되돌림 (도깨비 1·호랑이 2·이무기 3단계 …)
+  const hpTier = Math.max(1, tier - Math.floor((tier - 1) / BOSS_CYCLE.length) - 1);
   const isGiant = bossType === 'iron_giant';
   const isBomb = bossType === 'bomb_lord';
+  const isToad = bossType === 'gold_toad';
 
   boss.type = bossType;
   boss.loop = bossLoop;
-  if (isGiant) {
+  if (isToad) {
+    boss.name = bossLoop >= 1 ? `욕심쟁이 금두꺼비 [${bossLoop + 1}바퀴]` : '금두꺼비 GOLD TOAD';
+    boss.introSub = bossLoop >= 1
+      ? '항아리 기습 재방어 주의 · ◀▶ 번갈아 연타!'
+      : '◀▶ 번갈아 연타! 항아리 들면 손 멈춤!';
+    boss.maxHp = GOLD_TOAD_CFG.baseHp + bossLoop * GOLD_TOAD_CFG.hpPerLoop;
+    boss.maxTime = GOLD_TOAD_CFG.maxTime;
+  } else if (isGiant) {
     boss.name = bossLoop >= 1 ? `도깨비 대왕 [${bossLoop + 1}바퀴]` : '도깨비 대왕 DOKKAEBI KING';
     boss.introSub = bossLoop >= 1
       ? '불방망이 고속 전환 주의 · 열린 약점 난타!'
       : '불방망이 방어 회피 · 열린 약점 난타!';
-    boss.maxHp = 28 + (tier - 1) * 10;
+    boss.maxHp = 28 + (hpTier - 1) * 10;
     boss.maxTime = 11.0;
   } else if (isBomb) {
     boss.name = bossLoop >= 1 ? `폭주 이무기 [${bossLoop + 1}바퀴]` : '이무기 IMUGI';
     boss.introSub = bossLoop >= 1
       ? '개전 즉시 분노! 고속 여의주 불구슬 킥백!'
       : '타겟 존 ◀ / ▶ 여의주 불구슬 킥백 반사!';
-    boss.maxHp = BOMB_LORD_CFG.baseHp + (tier - 1) * BOMB_LORD_CFG.hpPerTier;
+    boss.maxHp = BOMB_LORD_CFG.baseHp + (hpTier - 1) * BOMB_LORD_CFG.hpPerTier;
     boss.maxTime = BOMB_LORD_CFG.maxTime;
   } else {
     boss.name = bossLoop >= 1 ? `산군 호랑이 [${bossLoop + 1}바퀴]` : '산군 호랑이 SANGUN TIGER';
     boss.introSub = bossLoop >= 1
       ? '기습·엇박 발톱 3회 패링 → 그로기 극딜!'
       : '호랑이 발톱 3회 패링 → 그로기 극딜!';
-    boss.maxHp = 24 + (tier - 1) * 8;
+    boss.maxHp = 24 + (hpTier - 1) * 8;
     boss.maxTime = 14.0;
   }
   boss.hp = boss.maxHp;
@@ -181,12 +211,15 @@ function startBossStage(bossType, loopOverride = null) {
   boss.telegraphTimer = 0; boss.telegraphMax = SANGUN_CFG.telegraphDur; boss.attackPauseTimer = 0.5;
   boss.parryCount = 0; boss.groggyTimer = 0; boss.strikeTempo = 'normal'; boss.loop2VariantUsed = false; boss.parryFlashTimer = 0;
   boss.bombs = [];
-  // 2바퀴(900F+) 이무기는 전투 시작부터 분노 상태로 돌입
+  // 2바퀴(800F+) 이무기는 전투 시작부터 분노 상태로 돌입
   boss.enraged = isBomb && bossLoop >= 1;
   boss.throwCooldown = boss.enraged ? 0.18 : 0.25;
   boss.queuedThrow = null;
   boss.kickStreak = 0; boss.throwAnimDir = 0; boss.throwAnimTimer = 0; boss.lastThrowLane = 0;
   boss.doubleToggle = true; boss.zoneFlashL = 0; boss.zoneFlashR = 0;
+  boss.jarPhase = 'IDLE'; boss.jarTimer = 0; boss.jarCooldown = GOLD_TOAD_CFG.firstJarDelay;
+  boss.jarBlockFlash = 0; boss.jarReraised = false; boss.jarShortWarn = false;
+  boss.toadHurt = 0; boss.toadHurtFrame = TOAD_FRAME.flinch;
   boss.engagedGateFloor = S.floor;
   resetBossMotion();
 
@@ -237,6 +270,7 @@ const BOSS_MOTION_CFG = {
   iron_giant: { k: 70, c: 9, kick: 150, twist: 0.9, follow: 9 },   // 묵직한 넉백 (느리게 밀렸다 천천히 복귀)
   slime_king: { k: 330, c: 26, kick: 240, twist: 1.6, follow: 16 }, // 날렵한 반동 + 짧은 경직
   bomb_lord: { k: 120, c: 5, kick: 90, twist: 3.2, follow: 7 },    // 몸통이 크게 요동 (회전 진동 오래)
+  gold_toad: { k: 150, c: 11, kick: 170, twist: 1.1, follow: 12 },  // 말랑한 뱃살 출렁임 (통통 튕겼다 복귀)
 };
 
 function resetBossMotion() {
@@ -280,6 +314,10 @@ function updateBossMotion(dt) {
   } else if (boss.type === 'bomb_lord') {
     if (boss.throwAnimTimer > 0 && m.prevThrow <= 0) m.lunge = 0.3;                         // 여의주 발사
     m.prevThrow = boss.throwAnimTimer;
+  } else if (boss.type === 'gold_toad') {
+    const g = boss.jarPhase === 'GUARD' ? 1 : 0;
+    if (g && m.prevGuard === 0) m.smash = 0.22;                                             // 항아리 쿵 내려놓기
+    m.prevGuard = g;
   }
 
   // 목표 자세
@@ -321,6 +359,19 @@ function updateBossMotion(dt) {
       dx += (boss.throwAnimDir || 0) * 8 * k;
     }
     if (boss.stunTimer > 0) dy -= 4;
+  } else if (boss.type === 'gold_toad') {
+    const br = Math.sin(t * 2.6);                                                   // 큰 배로 숨쉬기 (가로로 부풂)
+    sx = 1 + br * 0.03; sy = 1 - br * 0.022;
+    if (boss.jarPhase === 'WARN') {                                                 // 예고: 볼 부풀리며 몸을 세움
+      const u = 1 - boss.jarTimer / Math.max(0.01, boss.jarShortWarn ? GOLD_TOAD_CFG.loop2ReraiseWarn : (boss.loop >= 1 ? GOLD_TOAD_CFG.loop2WarnDur : GOLD_TOAD_CFG.jarWarnDur));
+      dy = -6 * u; sy = 1 + 0.05 * u; sx = 1 - 0.03 * u; dx = Math.sin(t * 34) * 1.2 * u;
+    } else if (boss.jarPhase === 'GUARD') {                                         // 방어: 쿵 내려앉아 웅크림
+      const u = m.smash > 0 ? 1 - m.smash / 0.22 : 1;
+      const k = Math.sin(Math.min(1, u) * Math.PI);
+      dy = 3 + 4 * k; sx = 1.04 + 0.04 * k; sy = 0.96 - 0.04 * k;
+    }
+    if (boss.toadHurt > 0) { sx += 0.04; sy -= 0.04; }                              // 맞으면 배가 출렁
+    if (boss.hp > 0 && boss.hp / boss.maxHp < 0.3 && boss.jarPhase === 'IDLE') rot += Math.sin(t * 5) * 0.04; // 비틀
   }
   // 부드럽게 따라감 (프레임과 무관한 지수 감쇠)
   const a = 1 - Math.exp(-cfg.follow * dt);
@@ -362,6 +413,10 @@ function dealBossDamage(dmg, dx, label, col) {
     else if (boss.armorStage === 1 && r < 0.30) { boss.armorStage = 2; SFX.clang(); PixelFX.fireClubBurst(bx, by, -dx); Lighting.addFlash(bx, by, 170, 2.0, 'warm', 0.08, false); }
   }
   if (boss.type === 'bomb_lord') checkBombLordEnrage();
+  if (boss.type === 'gold_toad') {
+    boss.toadHurt = 0.2;
+    boss.toadHurtFrame = dmg >= 2.5 ? TOAD_FRAME.blown : (boss.hitCount % 2 === 0 ? TOAD_FRAME.wince : TOAD_FRAME.flinch);
+  }
   if (boss.hp <= 0) finishBossStage('WIN');
 }
 
@@ -540,6 +595,40 @@ function handleBossInput(dx) {
     return;
   }
 
+  // 0) 금두꺼비: 항아리 방어 중 타격 = 막힘(0dmg+경직) / 수호방패 = 항아리 깨기 반격 / 좌우 번갈아 1.3x
+  if (boss.type === 'gold_toad') {
+    if (boss.jarPhase === 'GUARD') {
+      if (S.shieldStacks > 0) {
+        S.shieldStacks--;
+        boss.jarPhase = 'IDLE'; boss.jarTimer = 0; boss.jarCooldown = rollJarCooldown(); boss.jarReraised = false;
+        notifyShieldBroken(W / 2, L.heroY - 20);
+        S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 8; S.player.lungeX = dx * 10;
+        SFX.shield(); flashBorder(PAL.blueBright, 0.28);
+        PixelFX.burst(W / 2 + dx * 40, L.bossY + 10, 16, [PAL.woodMid, PAL.woodDark, PAL.goldMid], -2.2);
+        showBanner(`🛡️ 수호 방패! (남은 방패: ${S.shieldStacks})`, '항아리 박살 + 자동 반격!', PAL.blueBright, PAL.ink, 0.9);
+        dealBossDamage(GOLD_TOAD_CFG.shieldCounter * steelMult * feverMult, dx, 'COUNTER!', PAL.blueBright);
+        updatePanel(); return;
+      }
+      boss.stunTimer = GOLD_TOAD_CFG.blockStun; boss.jarBlockFlash = 0.22;
+      S.player.dir = dx; S.player.lungeX = -dx * 6; S.player.hitFlash = 6;
+      S.cam.shake = 5; SFX.clang(); flashBorder(PAL.woodMid, 0.18);
+      PixelFX.hitSpark(W / 2 + dx * 30, L.bossY + 12, false);
+      PixelFX.text(W / 2 + dx * 40, L.bossY - 4, '🏺 항아리 막힘!', PAL.goldBright, true);
+      return;
+    }
+    const isAlt = boss.lastInputDir !== 0 && boss.lastInputDir !== dx;
+    boss.lastInputDir = dx;
+    S.player.dir = dx; S.player.animState = boss.hitCount % 2 === 0 ? 'PUNCH' : 'KICK';
+    S.player.animTimer = 6; S.player.lungeX = dx * 8; S.cam.punchX = dx * 3; S.cam.shake = isAlt ? 4 : 3;
+    PixelFX.smear(W / 2 + dx * 10, L.heroY - 29, dx, S.player.animState === 'KICK');
+    SFX.step(boss.hitCount + 2);
+    dealBossDamage(
+      1.0 * (isAlt ? GOLD_TOAD_CFG.altMult : 1.0) * steelMult * feverMult, dx,
+      isAlt ? 'RHYTHM! 1.3x' : 'HIT!', isAlt ? PAL.goldBright : PAL.flash
+    );
+    return;
+  }
+
   // 3) 이무기: 타겟 존 여의주 불구슬 킥백
   if (boss.type === 'bomb_lord') {
     const { goodHalf, perfectHalf } = getBombZoneHalf();
@@ -640,7 +729,38 @@ function updateBossFight(dt) {
   if (boss.parryFlashTimer > 0) boss.parryFlashTimer--;
   if (S.feverTimer > 0) S.feverTimer = Math.max(0, S.feverTimer - dt);
 
-  if (boss.type === 'iron_giant') {
+  if (boss.type === 'gold_toad') {
+    if (boss.toadHurt > 0) boss.toadHurt = Math.max(0, boss.toadHurt - dt);
+    if (boss.jarBlockFlash > 0) boss.jarBlockFlash = Math.max(0, boss.jarBlockFlash - dt);
+    const C = GOLD_TOAD_CFG, isLoop2 = boss.loop >= 1;
+    if (boss.jarPhase === 'IDLE') {
+      boss.jarCooldown -= dt;
+      if (boss.jarCooldown <= 0) {
+        boss.jarPhase = 'WARN';
+        boss.jarTimer = boss.jarShortWarn ? C.loop2ReraiseWarn : (isLoop2 ? C.loop2WarnDur : C.jarWarnDur);
+        SFX.shieldWarn();
+      }
+    } else if (boss.jarPhase === 'WARN') {
+      boss.jarTimer -= dt;
+      if (boss.jarTimer <= 0) {
+        boss.jarPhase = 'GUARD';
+        boss.jarTimer = isLoop2 ? C.loop2GuardDur : C.jarGuardDur;
+        SFX.clang(); S.cam.shake = Math.max(S.cam.shake, 4);
+        PixelFX.burst(W / 2, L.bossY + 30, 8, [PAL.stoneLight, PAL.woodMid], -1.4);
+      }
+    } else if (boss.jarPhase === 'GUARD') {
+      boss.jarTimer -= dt;
+      if (boss.jarTimer <= 0) {
+        boss.jarPhase = 'IDLE';
+        // 2바퀴: 항아리를 잠깐 내렸다가 기습 재방어 (짧은 예고) — 연속 1회만
+        if (isLoop2 && !boss.jarReraised && Math.random() < C.loop2ReraiseChance) {
+          boss.jarReraised = true; boss.jarShortWarn = true; boss.jarCooldown = C.loop2ReraiseGap;
+        } else {
+          boss.jarReraised = false; boss.jarShortWarn = false; boss.jarCooldown = rollJarCooldown();
+        }
+      }
+    }
+  } else if (boss.type === 'iron_giant') {
     if (boss.guardTimer > 0) {
       boss.guardTimer -= dt;
       // 2바퀴(600F+): 불방망이 전개 중간에 주기적 빠른 반대 전환 예고 → 전환
@@ -805,7 +925,7 @@ function finishBossStage(result) {
   const L = getBossLayout();
   S.state = 'BOSS_OUTRO';
   boss.outroResult = result;
-  boss.outroTimer = result === 'WIN' ? 1.1 : 0.9;
+  boss.outroTimer = result === 'WIN' ? (boss.type === 'gold_toad' ? 1.4 : 1.1) : 0.9;
   boss.bombs.length = 0;
   boss.queuedThrow = null;
   if (result === 'WIN') {
@@ -1267,6 +1387,58 @@ function drawBossArenaBackdrop(L) {
   rect(0, L.floorY + 2, W, 2, PAL.goldDark);
 }
 
+/** 금두꺼비 현재 시트 칸 선택 (상태 → 프레임) */
+function getToadFrame() {
+  if (S.state === 'BOSS_OUTRO') {
+    if (boss.outroResult === 'WIN') {
+      const total = 1.4, u = 1 - Math.max(0, boss.outroTimer) / total;
+      return TOAD_FRAME.ko[Math.min(3, Math.floor(u * 4.2))];
+    }
+    return TOAD_FRAME.roar;
+  }
+  if (S.state === 'BOSS_INTRO') return TOAD_FRAME.roar;
+  if (boss.jarBlockFlash > 0) return TOAD_FRAME.jarBlock;
+  if (boss.jarPhase === 'WARN') return TOAD_FRAME.jarRaise;
+  if (boss.jarPhase === 'GUARD') return boss.jarTimer < 0.35 ? TOAD_FRAME.jarStrain : TOAD_FRAME.jarHold;
+  if (boss.toadHurt > 0) return boss.toadHurtFrame;
+  if (boss.hp / boss.maxHp < 0.3 && ((S.tickCount >> 5) & 1)) return TOAD_FRAME.dizzy;
+  return TOAD_FRAME.idle;
+}
+
+function renderGoldToadArena(bx, footY, wf, L) {
+  const frame = getToadFrame();
+  if (S.state === 'BOSS_OUTRO') wf = false; // KO 연출은 흰 번쩍임 없이 프레임 그대로
+  const size = Math.round(L.bossSize * 1.1);
+  const drew = drawWithPose(bx, footY, getBossPose(), () => drawSpriteFrame('boss_toad', frame, bx, footY, { w: size, h: size, whiteFlash: wf, lit: wf }));
+  if (!drew) {
+    // 시트 미로드 폴백: 금두꺼비 실루엣
+    rect(bx - 50, footY - 70, 100, 70, PAL.ink);
+    rect(bx - 46, footY - 66, 92, 62, wf ? PAL.flash : PAL.goldMid);
+    rect(bx - 30, footY - 40, 60, 30, PAL.goldBright);
+    rect(bx - 28, footY - 60, 10, 10, PAL.ink); rect(bx + 18, footY - 60, 10, 10, PAL.ink);
+  }
+  if (S.state !== 'BOSS_FIGHT') return;
+  const by = footY - Math.round(size * 0.55);
+  if (boss.jarPhase === 'WARN') {
+    rect(24, L.bannerY + 2, W - 48, 24, PAL.ink);
+    rect(26, L.bannerY + 4, W - 52, 20, PAL.redBright);
+    ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.flash;
+    ctx.fillText(boss.jarShortWarn ? '⚡ 항아리 기습! 손 멈춰!' : '⚠ 항아리 든다! 손 멈춰!', W / 2, L.bannerY + 18);
+    if (S.tickCount % 6 < 3) { rect(bx - 4, by - 56, 8, 18, PAL.redBright); rect(bx - 4, by - 34, 8, 6, PAL.redBright); }
+  } else if (boss.jarPhase === 'GUARD') {
+    rect(20, L.bannerY + 2, W - 40, 24, PAL.ink);
+    rect(22, L.bannerY + 4, W - 44, 20, PAL.woodDark);
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+    ctx.fillText(`🏺 항아리 방어 ${Math.max(0, boss.jarTimer).toFixed(1)}s · 치면 막힘!`, W / 2, L.bannerY + 18);
+  } else {
+    rect(24, L.bannerY + 2, W - 48, 24, PAL.ink);
+    rect(26, L.bannerY + 4, W - 52, 20, PAL.stoneDark);
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+    const next = boss.lastInputDir === -1 ? '▶' : boss.lastInputDir === 1 ? '◀' : '◀▶';
+    ctx.fillText(`🐸 번갈아 치기 1.3x · 다음 ${next}`, W / 2, L.bannerY + 18);
+  }
+}
+
 function renderBossArena() {
   const L = getBossLayout();
   const ox = Math.round(S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
@@ -1296,6 +1468,9 @@ function renderBossArena() {
         b.isGold ? 'cool' : 'warm', 36
       );
     }
+  } else if (boss.type === 'gold_toad') {
+    Lighting.addLight(bx, by - 10, 120, 0.9, 'warm', 40);                // 금두꺼비 금빛 은은한 광택
+    if (boss.jarPhase !== 'IDLE') Lighting.addLight(bx - 40, by - 6, 120, 1.25, 'warm', 34);
   } else if (boss.type === 'iron_giant') {
     if (boss.guardSide !== 0) {
       Lighting.addLight(bx + boss.guardSide * 78, by - 16, 150, 1.45, 'warm', 38);
@@ -1315,7 +1490,9 @@ function renderBossArena() {
   }
   Lighting.applyFlashes(ox, oy, false);
 
-  if (boss.type === 'iron_giant') {
+  if (boss.type === 'gold_toad') {
+    renderGoldToadArena(bx, by + bossBottomOff, wf, L);
+  } else if (boss.type === 'iron_giant') {
     const giantSlot = resolveBossSpriteSlot('iron_giant');
     let drewGiant = giantSlot >= 0 && drawWithPose(bx, by + bossBottomOff, getBossPose(), () => drawSpriteFrame('boss', giantSlot, bx, by + bossBottomOff, { w: L.bossSize, h: L.bossSize, whiteFlash: wf }));
     if (!drewGiant) {
@@ -1548,6 +1725,7 @@ const MINI_BOSS_SPECS = {
   iron_giant: { body: PAL.redMid, accent: PAL.goldMid, eye: PAL.goldBright, crown: PAL.woodMid },
   slime_king: { body: PAL.goldMid, accent: PAL.goldBright, eye: PAL.ink, crown: PAL.goldDark },
   bomb_lord:  { body: PAL.greenLight, accent: PAL.woodDark, eye: PAL.goldBright, crown: PAL.goldMid },
+  gold_toad:  { body: PAL.goldMid, accent: PAL.redMid, eye: PAL.ink, crown: PAL.night },
 };
 
 function shouldShowWaitingMiniBoss(gateFloor) {
@@ -1562,6 +1740,13 @@ function drawWaitingMiniBoss(bossType, sx, sy, tickCount = S.tickCount) {
   const f = (tickCount >> 4) & 1; // 2프레임 대기 모션 (통통 튀기 / 불방망이·여의주 흔들기)
   const cx = Math.round(sx);
   const by = Math.round(sy - 1);
+  if (bossType === 'gold_toad') {
+    // 문턱 대기 금두꺼비: 대기 칸 + 통통 숨쉬기 (2프레임)
+    if (drawSpriteFrame('boss_toad', f ? TOAD_FRAME.idle : TOAD_FRAME.roar, cx, by + 2, { scale: 1, lit: false })) return;
+    rect(cx - 16, by - 22, 32, 22, PAL.ink); rect(cx - 14, by - 20, 28, 18, PAL.goldMid);
+    rect(cx - 10, by - 18, 4, 4, PAL.ink); rect(cx + 6, by - 18, 4, 4, PAL.ink);
+    return;
+  }
   const bossSlot = resolveBossSpriteSlot(bossType);
   if (bossSlot >= 0 && drawSpriteFrame('boss', bossSlot, cx, by + 2 + (f ? -2 : 0), { scale: 1, lit: bossType !== 'bomb_lord' })) {
     return;

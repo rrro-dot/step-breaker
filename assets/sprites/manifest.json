@@ -121,6 +121,14 @@
       "frameW": 88,
       "frameH": 32,
       "res": 2
+    },
+    "boss_toad": {
+      "src": "./assets/sprites/boss_toad.png",
+      "cols": 7,
+      "rows": 2,
+      "frameW": 224,
+      "frameH": 224,
+      "res": 4
     }
   }
 }
