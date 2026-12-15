@@ -1,4 +1,4 @@
-// palette.js — 단청 오방색 32색 고정 팔레트(PAL), 720×1280 캔버스(논리 360×640), 정수 픽셀 드로잉 유틸
+// palette.js — 단청 오방색 32색 고정 팔레트(PAL), 720×(Adaptive H×2) 캔버스(논리 360×640~820), 정수 픽셀 드로잉 유틸 (리프 모듈)
 
 // =====================================================================
 // 1. 32-COLOR FIXED PALETTE (단청 오방색 · PIXEL-PERFECT · ZERO ALPHA BLENDING)
@@ -64,12 +64,30 @@ for (const [oldKey, newKey] of Object.entries(PAL_ALIAS)) PAL[oldKey] = PAL[newK
 const PAL_KEYS = Object.keys(PAL).slice(0, 32); // 인덱스 0..31 = 32색 본체
 
 // =====================================================================
-// 2. CANVAS — 논리 좌표 360×640, 실제 캔버스 720×1280 (RES 2배)
-// 게임 로직·procedural 도형은 모두 논리 좌표(360×640)로 그리고, 기본 변환으로 2배 확대.
+// 2. CANVAS — PC(480×360 4:3) / 모바일(360×Adaptive H 640~820) 자동 전환 (실제 버퍼 RES 2배)
+// 게임 로직·procedural 도형은 모두 논리 좌표(W×H)로 그리고, 기본 변환으로 2배 확대.
 // 고해상도 스프라이트(시트 res > 1)는 1:1 디바이스 픽셀로 찍혀 디테일이 살아남.
 // =====================================================================
-const W = 360, H = 640;
+const PC_W = 480;
+const PC_H = 360;
+const MOBILE_W = 360;
+const MIN_H = 640;
+const MAX_H = 820;
 const RES = 2;
+let W = MOBILE_W;
+let H = 780;
+
+const VIEW = {
+  mode: 'mobile', // 'pc' | 'mobile'
+  isPC: false,
+  w: W,
+  h: H,
+  hudTop: 0,
+  safeBottom: 0,
+  intScale: 0,
+  cssW: W,
+  cssH: H,
+};
 
 const canvas = document.getElementById('gameCanvas');
 canvas.width = W * RES;
@@ -77,6 +95,83 @@ canvas.height = H * RES;
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.setTransform(RES, 0, 0, RES, 0, 0); // 기본 변환 — 다른 코드에서 setTransform/resetTransform 금지 (save/restore만 사용)
 ctx.imageSmoothingEnabled = false;
+
+function detectViewportMode(winW, winH, hasFinePointer = false) {
+  if (!winW || !winH) return 'mobile';
+  // 세로 바형 화면(폭 <= 820 & 세로 >= 가로)은 데스크톱 DevTools 포함 항상 모바일 모드
+  if (winW <= 820 && winH >= winW) return 'mobile';
+  // 가로 화면(>= 720 & landscape) 또는 데스크톱 포인터 환경(폭 > 820) → PC 480×360 모드
+  if ((winW >= 720 && winW > winH) || (hasFinePointer && winW > 820)) return 'pc';
+  return 'mobile';
+}
+
+function computePCDisplaySize(availW, availH) {
+  const aw = Math.max(1, availW || PC_W);
+  const ah = Math.max(1, availH || PC_H);
+  const intScale = Math.min(Math.floor(aw / PC_W), Math.floor(ah / PC_H));
+  if (intScale >= 1) {
+    return { intScale, cssW: PC_W * intScale, cssH: PC_H * intScale };
+  }
+  const fit = Math.min(aw / PC_W, ah / PC_H);
+  return {
+    intScale: 0,
+    cssW: Math.max(1, Math.floor(PC_W * fit)),
+    cssH: Math.max(1, Math.floor(PC_H * fit)),
+  };
+}
+
+function computeAdaptiveHeight(vw, vh) {
+  if (!vw || !vh || vw <= 0 || vh <= 0) return 780;
+  const raw = MOBILE_W * (vh / vw);
+  const even = Math.round(raw / 2) * 2;
+  return Math.max(MIN_H, Math.min(MAX_H, even));
+}
+
+function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'mobile') {
+  const isPC = mode === 'pc';
+  let nextW = MOBILE_W;
+  let nextH = 780;
+  let nextHudTop = 0;
+  let nextSafeBottom = 0;
+  let intScale = 0;
+  let cssW = vw || MOBILE_W;
+  let cssH = vh || 780;
+
+  if (isPC) {
+    nextW = PC_W;
+    nextH = PC_H;
+    const disp = computePCDisplaySize(vw, vh);
+    intScale = disp.intScale;
+    cssW = disp.cssW;
+    cssH = disp.cssH;
+  } else {
+    nextW = MOBILE_W;
+    nextH = computeAdaptiveHeight(vw, vh);
+    const scale = vw > 0 ? MOBILE_W / vw : 1;
+    nextHudTop = Math.max(0, Math.min(88, Math.round(hudTopCss * scale)));
+    nextSafeBottom = Math.max(0, Math.min(88, Math.round(safeBottomCss * scale)));
+  }
+
+  W = nextW;
+  H = nextH;
+  VIEW.mode = isPC ? 'pc' : 'mobile';
+  VIEW.isPC = isPC;
+  VIEW.w = nextW;
+  VIEW.h = nextH;
+  VIEW.hudTop = nextHudTop;
+  VIEW.safeBottom = nextSafeBottom;
+  VIEW.intScale = intScale;
+  VIEW.cssW = cssW;
+  VIEW.cssH = cssH;
+
+  const targetW = W * RES;
+  const targetH = H * RES;
+  if (canvas.width !== targetW) canvas.width = targetW;
+  if (canvas.height !== targetH) canvas.height = targetH;
+  ctx.setTransform(RES, 0, 0, RES, 0, 0); // 버퍼 리사이즈 시 2배 기본 변환 재적용
+  ctx.imageSmoothingEnabled = false;
+  return { mode: VIEW.mode, isPC, w: W, h: H, hudTop: nextHudTop, safeBottom: nextSafeBottom, intScale, cssW, cssH };
+}
 
 // 캔버스 픽셀 폰트 미리 불러오기 (갈무리 · SIL OFL 1.1). 실패해도 monospace/sans-serif로 표시됨
 try {
@@ -90,4 +185,19 @@ function rect(x, y, w, h, color) {
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); // 논리 격자 고정 → 모든 도트·스프라이트가 같은 격자로 이동
 }
 
-export { H, PAL, PAL_ALIAS, PAL_KEYS, RES, W, ctx, rect };
+export {
+  H,
+  PAL,
+  PAL_ALIAS,
+  PAL_KEYS,
+  RES,
+  VIEW,
+  W,
+  canvas,
+  computeAdaptiveHeight,
+  computePCDisplaySize,
+  ctx,
+  detectViewportMode,
+  rect,
+  resizeLogicalCanvas,
+};

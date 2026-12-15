@@ -188,6 +188,21 @@ const HAPTIC_CFG = {
   impact: [35, 30, 50],
 };
 
+// PC(점프킹 스타일 480×360 4:3) + 모바일(바형 스마트폰 360×Adaptive H) 자동 전환 뷰포트 설정
+const VIEWPORT_CFG = {
+  pcWidth: 480,
+  pcHeight: 360,
+  pcMinWidth: 720,         // 가로형(landscape) PC 전환 기준 폭
+  pcPlayerAnchorY: 0.74,   // PC: 화면 상단 74% 지점(하단 ~26%) 고정 → 위쪽 224px 계단·보스 입구 시야 확보
+  pcStepY: 20,             // PC 360px 높이 맞춤 계단 수직 간격 (위쪽 11칸+ 시야)
+  logicalWidth: 360,       // 모바일 고정 가로
+  minHeight: 640,          // 모바일 16:9 하한
+  maxHeight: 820,          // 모바일 20.5:9 상한
+  defaultHeight: 780,      // 모바일 19.5:9 대표 기준 (360×780)
+  playerBottomRatio: 0.33, // 모바일: 화면 하단에서 33% 지점 고정 (상단 기준 67%)
+  mobileStepY: 24,         // 모바일 계단 수직 간격
+};
+
 export {
   BOMB_LORD_CFG,
   BOSS_APPROACH_STEPS,
@@ -217,6 +232,7 @@ export {
   SKILL_POOL,
   STEP_X,
   STEP_Y,
+  VIEWPORT_CFG,
   balance,
   getBossTypeForFloor,
   getDrainPerSec,

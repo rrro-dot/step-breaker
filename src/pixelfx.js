@@ -1,5 +1,5 @@
 // pixelfx.js — 프로시저럴 이펙트 + 스프라이트/폴백 배경·계단·레이맨 히어로·적 렌더러
-import { H, PAL, W, ctx, rect } from './palette.js';
+import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, drawSpriteFrame } from './game.js';
 
@@ -413,26 +413,34 @@ const PixelFX = {
 function drawBackground() {
   const isClouds = S.floor >= 25 && S.floor < 50;
   const isSpace = S.floor >= 50;
+  const isPC = VIEW.isPC;
   rect(0, 0, W, H, isSpace ? PAL.void : isClouds ? PAL.trapBot : PAL.bgDark);
-  if (isClouds) rect(0, H - 220, W, 110, PAL.goldBot);
+  if (isClouds) rect(0, H - (isPC ? 136 : 220), W, isPC ? 74 : 110, PAL.goldBot);
 
   // Stars & Moon
-  for (let i = 0; i < 20; i++) {
-    rect((i * 73 + 19) % W, ((i * 97 + Math.floor(S.floor * 0.8)) % (H - 120)) + 40, 2, 2, isSpace ? PAL.white : PAL.stairMid);
+  const starTop = VIEW.hudTop + (isPC ? 44 : 40);
+  const starSpan = Math.max(80, H - (isPC ? 80 : 120) - starTop);
+  for (let i = 0; i < 22; i++) {
+    rect((i * 73 + 19) % W, ((i * 97 + Math.floor(S.floor * 0.8)) % starSpan) + starTop, 2, 2, isSpace ? PAL.white : PAL.stairMid);
   }
-  rect(270, 108, 36, 36, isClouds ? PAL.goldMid : PAL.bgLight);
-  rect(278, 116, 20, 20, isClouds ? PAL.goldHi : PAL.stairMid);
+  const moonX = Math.round(W * 0.75);
+  const moonY = VIEW.hudTop + (isPC ? 58 : 108);
+  const moonS = isPC ? 28 : 36;
+  rect(moonX, moonY, moonS, moonS, isClouds ? PAL.goldMid : PAL.bgLight);
+  rect(moonX + Math.round(moonS * 0.22), moonY + Math.round(moonS * 0.22), Math.round(moonS * 0.56), Math.round(moonS * 0.56), isClouds ? PAL.goldHi : PAL.stairMid);
 
   // Far & Mid Parallax
+  const farH = isPC ? 104 : 170;
+  const midH = isPC ? 62 : 100;
   const farX = Math.floor(-S.cam.x * 0.12);
-  for (let i = -2; i < 6; i++) {
+  for (let i = -2; i < 8; i++) {
     const bx = ((i * 110 + farX) % (W + 220)) - 80;
-    rect(bx, H - 170, 84, 170, isClouds ? PAL.goldBot : PAL.bgMid);
+    rect(bx, H - farH, 84, farH, isClouds ? PAL.goldBot : PAL.bgMid);
   }
   const midX = Math.floor(-S.cam.x * 0.28);
-  for (let i = -2; i < 7; i++) {
+  for (let i = -2; i < 9; i++) {
     const bx = ((i * 84 + midX) % (W + 168)) - 60;
-    rect(bx, H - 100, 56, 100, isClouds ? PAL.flameMid : PAL.bgLight);
+    rect(bx, H - midH, 56, midH, isClouds ? PAL.flameMid : PAL.bgLight);
   }
 }
 
@@ -1014,11 +1022,12 @@ function drawStair(s, ox, oy, isNext, isTele) {
 function drawBannerAndBorder() {
   if (S.banner.timer > 0) {
     const bh = S.banner.sub ? 42 : 26;
-    rect(10, 134, W - 20, bh + 4, PAL.void);
-    rect(12, 136, W - 24, bh, S.banner.bg);
+    const by = VIEW.hudTop + (VIEW.isPC ? 74 : 134);
+    rect(10, by, W - 20, bh + 4, PAL.void);
+    rect(12, by + 2, W - 24, bh, S.banner.bg);
     ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = S.banner.fg;
-    ctx.fillText(S.banner.text, W / 2, 154);
-    if (S.banner.sub) { ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.fillText(S.banner.sub, W / 2, 171); }
+    ctx.fillText(S.banner.text, W / 2, by + 20);
+    if (S.banner.sub) { ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.fillText(S.banner.sub, W / 2, by + 37); }
   }
   if (S.borderFlash.timer > 0) {
     const t = 6;

@@ -1,10 +1,31 @@
 // boss.js — 독립 2버튼 보스 스테이지 로직 & 보스 아레나 렌더러
-import { H, PAL, W, ctx, rect } from './palette.js';
-import { BOSS_CUTIN_DUR, BOSS_INTERVAL, BOMB_LORD_CFG, IRON_GIANT_CFG, getGoldMult } from './balance.js';
+import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
+import { BOSS_CUTIN_DUR, BOSS_INTERVAL, BOMB_LORD_CFG, IRON_GIANT_CFG, VIEWPORT_CFG, getGoldMult } from './balance.js';
 import { SFX, ensureAudio } from './audio.js';
 import { Lighting, bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { PixelFX, drawBannerAndBorder, drawRaymanHero } from './pixelfx.js';
 import { S, Sprites, clearPendingDir, drawFeverFrame, drawShieldShards, drawSpriteFrame, flashBorder, gameOverOverlay, notifyShieldBroken, openShop, shopOverlay, showBanner, startGame, startOverlay, updatePanel, requestInterpSnap } from './game.js';
+
+function getBossLayout() {
+  const isPC = VIEW.isPC;
+  const hudTop = VIEW.hudTop || 0;
+  const hudH = isPC ? 54 : 72;
+  const hudBottom = hudTop + hudH + 2;
+  const floorY = isPC
+    ? Math.round(H * 0.80) // PC 480×360: 하단 ~20% 지점 고정 (상단 보스 공간 확보)
+    : Math.round(H * (1 - VIEWPORT_CFG.playerBottomRatio)); // 모바일: 화면 하단에서 ~33% 지점
+  const heroY = floorY - 1;
+  const arenaSpan = Math.max(180, floorY - hudBottom);
+  const bossY = Math.round(hudBottom + arenaSpan * (isPC ? 0.45 : 0.44));
+  const zoneY = floorY - (isPC ? 32 : 38);
+  const spawnY = bossY + 6;
+  const faceY = bossY - (isPC ? 16 : 22);
+  const bannerY = hudBottom + (isPC ? 6 : 30);
+  const cutinH = isPC ? 88 : 112;
+  const cutinY = Math.round(hudBottom + arenaSpan * 0.44 - cutinH / 2);
+  const speedScale = Math.max(0.55, (zoneY - spawnY) / 143); // PC/모바일 높이 변화에도 폭탄 반응 시간 일정 유지
+  return { isPC, hudTop, hudH, hudBottom, floorY, heroY, bossY, zoneY, spawnY, faceY, bannerY, cutinH, cutinY, speedScale };
+}
 
 function resolveBossSpriteSlot(bossType) {
   const sheet = Sprites.sheets.boss;
@@ -104,7 +125,8 @@ function checkBombLordEnrage() {
   if (boss.hp <= boss.maxHp * BOMB_LORD_CFG.enrageHpRatio) {
     boss.enraged = true;
     boss.doubleToggle = true;
-    const enragedSpeed = BOMB_LORD_CFG.bombSpeed * BOMB_LORD_CFG.enrageSpeedMult;
+    const L = getBossLayout();
+    const enragedSpeed = BOMB_LORD_CFG.bombSpeed * L.speedScale * BOMB_LORD_CFG.enrageSpeedMult;
     boss.bombs.forEach((b) => { if (b.state === 'incoming') b.vy = enragedSpeed; });
     SFX.bossWarn();
     flashBorder(PAL.flameMid, 0.35);
@@ -116,7 +138,8 @@ function checkBombLordEnrage() {
 function dealBossDamage(dmg, dx, label, col) {
   boss.hp = Math.max(0, boss.hp - dmg);
   boss.whiteFlash = 3; boss.hurtShake = 6; boss.hitCount++;
-  const bx = W / 2, by = 260;
+  const L = getBossLayout();
+  const bx = W / 2, by = L.bossY;
   PixelFX.impact(bx + dx * 24, by + 16);
   PixelFX.hitSpark(bx + dx * 24, by + 16, dmg >= 2.5);
   Lighting.addFlash(bx + dx * 24, by + 10, 160, 1.95, dmg >= 2.5 ? 'warm' : 'cool', 0.08, false);
@@ -127,7 +150,7 @@ function dealBossDamage(dmg, dx, label, col) {
     if (S.builds.lightning > 0 && boss.hitCount % 10 === 0 && boss.hp > 0) {
       boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
       boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
-      PixelFX.lightningStrike(bx, by + 10, 64);
+      PixelFX.lightningStrike(bx, by + 10, L.hudBottom);
       Lighting.addFlash(bx, by, 185, 2.1, 'cool', 0.08, false);
       PixelFX.text(bx, by - 64, '⚡ THUNDER SMITE!', PAL.cyanMid, true);
     }
@@ -143,30 +166,32 @@ function dealBossDamage(dmg, dx, label, col) {
 
 // ----- Bomb Goblin Lord Helpers -----
 function spawnLordBomb(lane) {
+  const L = getBossLayout();
   // 동시 투척 금지 안전 장치: 방금 투척된 폭탄이 스폰 지점에 있으면 생성 스킵
-  const tooClose = boss.bombs.some((b) => b.state === 'incoming' && b.y < BOMB_LORD_CFG.spawnY + 18);
+  const tooClose = boss.bombs.some((b) => b.state === 'incoming' && b.y < L.spawnY + 18);
   if (tooClose) return;
   const isGold = S.feverTimer > 0 || Math.random() < BOMB_LORD_CFG.goldChance;
-  const speed = BOMB_LORD_CFG.bombSpeed * (boss.enraged ? BOMB_LORD_CFG.enrageSpeedMult : 1.0);
+  const speed = BOMB_LORD_CFG.bombSpeed * L.speedScale * (boss.enraged ? BOMB_LORD_CFG.enrageSpeedMult : 1.0);
   const lx = W / 2 + lane * BOMB_LORD_CFG.laneOffset;
   boss.bombs.push({
-    lane, x: lx, y: BOMB_LORD_CFG.spawnY, vx: 0, vy: speed,
+    lane, x: lx, y: L.spawnY, vx: 0, vy: speed,
     isGold, state: 'incoming', dmg: 0, judge: '', trail: [],
   });
   boss.throwAnimDir = lane;
   boss.throwAnimTimer = 0.18;
   boss.lastThrowLane = lane;
   SFX.bombThrow();
-  PixelFX.burst(lx, BOMB_LORD_CFG.spawnY, 5, isGold ? [PAL.white, PAL.goldHi] : [PAL.flameHi, PAL.flameMid], -0.8);
+  PixelFX.burst(lx, L.spawnY, 5, isGold ? [PAL.white, PAL.goldHi] : [PAL.flameHi, PAL.flameMid], -0.8);
 }
 
 function reflectBomb(bomb, judge, judgeMult) {
+  const L = getBossLayout();
   const effectiveGold = bomb.isGold || S.feverTimer > 0;
   bomb.isGold = effectiveGold;
   bomb.state = 'reflected';
   bomb.judge = judge;
 
-  const tx = W / 2, ty = BOMB_LORD_CFG.faceY;
+  const tx = W / 2, ty = L.faceY;
   const dist = Math.hypot(tx - bomb.x, ty - bomb.y) || 1;
   bomb.vx = ((tx - bomb.x) / dist) * BOMB_LORD_CFG.reflectSpeed;
   bomb.vy = ((ty - bomb.y) / dist) * BOMB_LORD_CFG.reflectSpeed;
@@ -182,7 +207,7 @@ function reflectBomb(bomb, judge, judgeMult) {
   if (bomb.lane === -1) boss.zoneFlashL = 6;
   else boss.zoneFlashR = 6;
 
-  PixelFX.crescentSlash(W / 2 + bomb.lane * 14, 412, bomb.lane, true);
+  PixelFX.crescentSlash(W / 2 + bomb.lane * 14, L.heroY - 32, bomb.lane, true);
   PixelFX.impact(bomb.x, bomb.y);
   Lighting.addFlash(bomb.x, bomb.y, 135, 1.85, effectiveGold ? 'warm' : 'cool', 0.08, false);
 
@@ -213,7 +238,7 @@ function reflectBomb(bomb, judge, judgeMult) {
 
   if (S.builds.vampKick > 0) {
     boss.timeLeft = Math.min(boss.maxTime, boss.timeLeft + BOMB_LORD_CFG.vampTimeGain);
-    PixelFX.text(W / 2, 372, `🩸 +${BOMB_LORD_CFG.vampTimeGain.toFixed(2)}s`, PAL.mintMid, false);
+    PixelFX.text(W / 2, L.heroY - 72, `🩸 +${BOMB_LORD_CFG.vampTimeGain.toFixed(2)}s`, PAL.mintMid, false);
   }
 
   boss.kickStreak++;
@@ -221,9 +246,9 @@ function reflectBomb(bomb, judge, judgeMult) {
     boss.hp = Math.max(0, boss.hp - (4 + S.builds.lightning * 2));
     boss.whiteFlash = 4; boss.hurtShake = 6;
     boss.lightningBoltTimer = 10; S.cam.shake = 8; SFX.thunder();
-    PixelFX.lightningStrike(W / 2, BOMB_LORD_CFG.faceY + 12, 64);
-    Lighting.addFlash(W / 2, BOMB_LORD_CFG.faceY, 185, 2.1, 'cool', 0.08, false);
-    PixelFX.text(W / 2, 188, `⚡ ${boss.kickStreak}연속 낙뢰!`, PAL.cyanMid, true);
+    PixelFX.lightningStrike(W / 2, L.faceY + 12, L.hudBottom);
+    Lighting.addFlash(W / 2, L.faceY, 185, 2.1, 'cool', 0.08, false);
+    PixelFX.text(W / 2, L.faceY - 50, `⚡ ${boss.kickStreak}연속 낙뢰!`, PAL.cyanMid, true);
     checkBombLordEnrage();
     if (boss.hp <= 0) finishBossStage('WIN');
   }
@@ -231,6 +256,7 @@ function reflectBomb(bomb, judge, judgeMult) {
 }
 
 function triggerBombLordMiss(sourceBomb, missX) {
+  const L = getBossLayout();
   if (S.shieldStacks > 0) {
     let target = sourceBomb;
     if (!target) {
@@ -241,7 +267,7 @@ function triggerBombLordMiss(sourceBomb, missX) {
     }
     if (target) {
       S.shieldStacks--;
-      notifyShieldBroken(W / 2, 424);
+      notifyShieldBroken(W / 2, L.heroY - 20);
       flashBorder(PAL.cyanMid, 0.28);
       showBanner(`🛡️ SHIELD SAVED! (남은 방패: ${S.shieldStacks})`, 'MISS 1회 방어 + 1.5배 자동 반사!', PAL.cyanMid, PAL.void, 0.9);
       reflectBomb(target, 'AUTO', BOMB_LORD_CFG.shieldAutoMult);
@@ -260,12 +286,13 @@ function triggerBombLordMiss(sourceBomb, missX) {
   S.cam.shake = 8;
   SFX.bombExplode();
   flashBorder(PAL.trapMid, 0.25);
-  PixelFX.burst(missX, BOMB_LORD_CFG.zoneY, 14, [PAL.white, PAL.trapMid, PAL.flameMid], -1.6);
-  PixelFX.text(missX, BOMB_LORD_CFG.zoneY - 22, `MISS! -${BOMB_LORD_CFG.missTimePenalty.toFixed(1)}s`, PAL.trapMid, true);
+  PixelFX.burst(missX, L.zoneY, 14, [PAL.white, PAL.trapMid, PAL.flameMid], -1.6);
+  PixelFX.text(missX, L.zoneY - 22, `MISS! -${BOMB_LORD_CFG.missTimePenalty.toFixed(1)}s`, PAL.trapMid, true);
 }
 
 function handleBossInput(dx) {
   if (S.state !== 'BOSS_FIGHT' || boss.stunTimer > 0) return;
+  const L = getBossLayout();
   const steelMult = 1 + S.builds.steelBoots * 0.5;
   const feverMult = S.feverTimer > 0 ? 2.0 : 1.0;
 
@@ -274,10 +301,10 @@ function handleBossInput(dx) {
     if (boss.guardSide !== 0 && boss.guardSide === dx) {
       if (S.shieldStacks > 0) {
         S.shieldStacks--; boss.guardSide = 0; boss.guardTimer = 0; boss.guardCooldown = rollGuardCooldown();
-        notifyShieldBroken(W / 2, 424);
+        notifyShieldBroken(W / 2, L.heroY - 20);
         S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 8; S.player.lungeX = dx * 10;
         SFX.shield(); flashBorder(PAL.cyanMid, 0.28);
-        PixelFX.armorShatter(W / 2 + dx * 76, 260, -dx);
+        PixelFX.armorShatter(W / 2 + dx * 76, L.bossY, -dx);
         showBanner(`🛡️ SHIELD SAVED! (남은 방패: ${S.shieldStacks})`, '강철 방패 분쇄 + 자동 반격!', PAL.cyanMid, PAL.void, 0.9);
         dealBossDamage(3.0 * steelMult * feverMult, dx, 'COUNTER!', PAL.cyanMid);
         updatePanel(); return;
@@ -285,8 +312,8 @@ function handleBossInput(dx) {
       boss.stunTimer = IRON_GIANT_CFG.stunDur;
       S.player.dir = dx; S.player.lungeX = -dx * 6; S.player.hitFlash = 6;
       S.cam.shake = 6; SFX.clang(); flashBorder(PAL.trapMid, 0.2);
-      PixelFX.burst(W / 2 + dx * 74, 260, 10, [PAL.white, PAL.steelMid, PAL.goldHi], -1.4);
-      PixelFX.text(W / 2 + dx * 42, 260, 'CLANG! 0 DMG', PAL.steelMid, true);
+      PixelFX.burst(W / 2 + dx * 74, L.bossY, 10, [PAL.white, PAL.steelMid, PAL.goldHi], -1.4);
+      PixelFX.text(W / 2 + dx * 42, L.bossY, 'CLANG! 0 DMG', PAL.steelMid, true);
       return;
     }
 
@@ -295,7 +322,7 @@ function handleBossInput(dx) {
     boss.lastInputDir = dx;
     S.player.dir = dx; S.player.animState = boss.hitCount % 2 === 0 ? 'PUNCH' : 'KICK';
     S.player.animTimer = 6; S.player.lungeX = dx * 8; S.cam.punchX = dx * 3; S.cam.shake = isOpenWeak ? 4 : 3;
-    PixelFX.smear(W / 2 + dx * 10, 415, dx, S.player.animState === 'KICK');
+    PixelFX.smear(W / 2 + dx * 10, L.heroY - 29, dx, S.player.animState === 'KICK');
     SFX.step(boss.hitCount + 2);
 
     const hitMult = isOpenWeak ? IRON_GIANT_CFG.weakMult : (isAlt ? IRON_GIANT_CFG.altCritMult : 1.0);
@@ -312,7 +339,7 @@ function handleBossInput(dx) {
     let bestDist = Infinity;
     for (const b of boss.bombs) {
       if (b.state === 'incoming' && b.lane === dx) {
-        const d = Math.abs(b.y - BOMB_LORD_CFG.zoneY);
+        const d = Math.abs(b.y - L.zoneY);
         if (d <= goodHalf && d < bestDist) { bestDist = d; bestBomb = b; }
       }
     }
@@ -336,7 +363,7 @@ function handleBossInput(dx) {
     let nearBomb = null;
     let minNearDist = Infinity;
     for (const b of incoming) {
-      const d = Math.abs(b.y - BOMB_LORD_CFG.zoneY);
+      const d = Math.abs(b.y - L.zoneY);
       if (d <= goodHalf + 20 && d < minNearDist) { minNearDist = d; nearBomb = b; }
     }
     S.player.dir = dx;
@@ -351,7 +378,7 @@ function handleBossInput(dx) {
         boss.telegraphTimer = 0; boss.attackPauseTimer = 0.45; boss.parryCount++;
         S.player.dir = dx; S.player.animState = 'KICK'; S.player.animTimer = 8; S.player.lungeX = dx * 10;
         S.hitStopTimer = 0.07; S.cam.shake = 6; SFX.parry(); flashBorder(PAL.cyanMid, 0.2);
-        PixelFX.smear(W / 2 + dx * 12, 415, dx, true);
+        PixelFX.smear(W / 2 + dx * 12, L.heroY - 29, dx, true);
         dealBossDamage(2.5 * steelMult * feverMult, dx, `⚡ PARRY ${boss.parryCount}/3!`, PAL.cyanMid);
         if (boss.hp > 0 && boss.parryCount >= 3) {
           boss.phase = 'GROGGY'; boss.groggyTimer = 3.2; boss.parryCount = 0;
@@ -359,7 +386,7 @@ function handleBossInput(dx) {
         }
       } else if (S.shieldStacks > 0) {
         S.shieldStacks--; boss.telegraphTimer = 0; boss.attackPauseTimer = 0.45; boss.parryCount++;
-        notifyShieldBroken(W / 2, 424);
+        notifyShieldBroken(W / 2, L.heroY - 20);
         SFX.shield(); flashBorder(PAL.cyanMid, 0.28);
         showBanner(`🛡️ SHIELD SAVED! (남은 방패: ${S.shieldStacks})`, '실수 무효화 + 자동 패링!', PAL.cyanMid, PAL.void, 0.9);
         dealBossDamage(2.5 * steelMult * feverMult, boss.attackDir, `🛡️ PARRY ${boss.parryCount}/3!`, PAL.cyanMid);
@@ -368,7 +395,7 @@ function handleBossInput(dx) {
       } else {
         boss.telegraphTimer = 0; boss.attackPauseTimer = 0.55; boss.timeLeft = Math.max(0, boss.timeLeft - 1.5);
         S.cam.shake = 8; SFX.hit(); flashBorder(PAL.trapMid, 0.28);
-        PixelFX.text(W / 2, 390, '피격! -1.5s', PAL.trapMid, true);
+        PixelFX.text(W / 2, L.heroY - 54, '피격! -1.5s', PAL.trapMid, true);
       }
     }
   } else {
@@ -376,13 +403,14 @@ function handleBossInput(dx) {
     boss.lastInputDir = dx;
     S.player.dir = dx; S.player.animState = boss.hitCount % 2 === 0 ? 'PUNCH' : 'KICK';
     S.player.animTimer = 6; S.player.lungeX = dx * 8; S.cam.shake = 3;
-    PixelFX.smear(W / 2 + dx * 10, 415, dx, S.player.animState === 'KICK');
+    PixelFX.smear(W / 2 + dx * 10, L.heroY - 29, dx, S.player.animState === 'KICK');
     SFX.step(boss.hitCount + 4);
     dealBossDamage(1.2 * (isAlt ? 1.3 : 1.0) * steelMult * feverMult, dx, 'ORA!!', PAL.goldHi);
   }
 }
 
 function updateBossFight(dt) {
+  const L = getBossLayout();
   boss.timeLeft -= dt;
   if (boss.stunTimer > 0) boss.stunTimer = Math.max(0, boss.stunTimer - dt);
   if (boss.whiteFlash > 0) boss.whiteFlash--;
@@ -405,7 +433,7 @@ function updateBossFight(dt) {
         boss.guardTimer = IRON_GIANT_CFG.guardDur;
         SFX.clang();
         S.cam.shake = Math.max(S.cam.shake, 4);
-        PixelFX.burst(W / 2 + boss.guardSide * 76, 255, 10, [PAL.white, PAL.steelMid, PAL.cyanMid], -1.0);
+        PixelFX.burst(W / 2 + boss.guardSide * 76, L.bossY - 5, 10, [PAL.white, PAL.steelMid, PAL.cyanMid], -1.0);
       }
     } else {
       boss.guardCooldown -= dt;
@@ -455,14 +483,14 @@ function updateBossFight(dt) {
       if (b.state === 'incoming') {
         if (S.feverTimer > 0 && !b.isGold) b.isGold = true;
         b.y += b.vy * dt;
-        if (b.y > BOMB_LORD_CFG.zoneY + goodHalf + 8) {
+        if (b.y > L.zoneY + goodHalf + 8) {
           triggerBombLordMiss(b, b.x);
           if (boss.hp <= 0) break;
         }
       } else {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
-        if (b.y <= BOMB_LORD_CFG.faceY + 10) {
+        if (b.y <= L.faceY + 10) {
           boss.bombs.splice(i, 1);
           SFX.ko();
           S.cam.punchY = -4;
@@ -470,7 +498,7 @@ function updateBossFight(dt) {
           const cols = b.isGold
             ? [PAL.white, PAL.goldHi, PAL.goldMid, PAL.flameMid]
             : [PAL.white, PAL.flameHi, PAL.flameMid, PAL.trapMid];
-          PixelFX.burst(W / 2, BOMB_LORD_CFG.faceY, b.isGold ? 20 : 14, cols, -1.8);
+          PixelFX.burst(W / 2, L.faceY, b.isGold ? 20 : 14, cols, -1.8);
           dealBossDamage(b.dmg, b.lane, b.isGold ? '💥 GOLD BOOM!' : '💥 BOOM!', b.isGold ? PAL.goldHi : PAL.flameHi);
           if (boss.hp <= 0) break;
         }
@@ -483,7 +511,7 @@ function updateBossFight(dt) {
         boss.telegraphTimer -= dt;
         if (boss.telegraphTimer <= 0) {
           if (S.shieldStacks > 0) {
-            S.shieldStacks--; boss.parryCount++; boss.attackPauseTimer = 0.45; notifyShieldBroken(W / 2, 424); SFX.shield();
+            S.shieldStacks--; boss.parryCount++; boss.attackPauseTimer = 0.45; notifyShieldBroken(W / 2, L.heroY - 20); SFX.shield();
             if (boss.parryCount >= 3) { boss.phase = 'GROGGY'; boss.groggyTimer = 3.2; boss.parryCount = 0; }
             updatePanel();
           } else {
@@ -511,6 +539,7 @@ function updateBossFight(dt) {
 }
 
 function finishBossStage(result) {
+  const L = getBossLayout();
   S.state = 'BOSS_OUTRO';
   boss.outroResult = result;
   boss.outroTimer = result === 'WIN' ? 1.1 : 0.9;
@@ -518,7 +547,7 @@ function finishBossStage(result) {
   boss.queuedThrow = null;
   if (result === 'WIN') {
     S.bossKOs++; S.hitStopTimer = 0.25; S.cam.shake = 12; SFX.best(); flashBorder(PAL.goldMid, 0.45);
-    PixelFX.burst(W / 2, 260, 30, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.cyanMid], -2.8);
+    PixelFX.burst(W / 2, L.bossY, 30, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.cyanMid], -2.8);
     showBanner('👑 BOSS KO!!', '시간 100% 완충 + 150G + 보스 스킬 상점!', PAL.goldMid, PAL.void, 1.3);
   } else {
     SFX.gameOver(); flashBorder(PAL.trapMid, 0.35);
@@ -588,10 +617,12 @@ function drawBombSprite(b, ox, oy) {
 }
 
 function renderBombLordArena(bx, by, wf, ox, oy) {
+  const L = getBossLayout();
   const { goodHalf, perfectHalf } = getBombZoneHalf();
   const leftX = Math.round(W / 2 - BOMB_LORD_CFG.laneOffset + ox);
   const rightX = Math.round(W / 2 + BOMB_LORD_CFG.laneOffset + ox);
-  const zoneY = Math.round(BOMB_LORD_CFG.zoneY + oy);
+  const zoneY = Math.round(L.zoneY + oy);
+  const railTop = Math.round(L.spawnY + 8 + oy);
   const blinkOn = S.tickCount % 10 < 5;
 
   // 1) 좌/우 투척 레인 레일 + 점멸 타겟 존
@@ -599,14 +630,15 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
     const lx = lane === -1 ? leftX : rightX;
     const hasIncoming = boss.bombs.some((b) => b.state === 'incoming' && b.lane === lane);
     const inZone = boss.bombs.some(
-      (b) => b.state === 'incoming' && b.lane === lane && Math.abs(b.y - BOMB_LORD_CFG.zoneY) <= goodHalf
+      (b) => b.state === 'incoming' && b.lane === lane && Math.abs(b.y - L.zoneY) <= goodHalf
     );
     const flash = lane === -1 ? boss.zoneFlashL > 0 : boss.zoneFlashR > 0;
 
     // 수직 레인 가이드 (단색 + 점선 틱, 반투명 없음)
-    rect(lx - 20, 272 + oy, 40, zoneY - (272 + oy) - goodHalf, PAL.bgDark);
+    const railH = Math.max(24, zoneY - railTop - goodHalf);
+    rect(lx - 20, railTop, 40, railH, PAL.bgDark);
     const railCol = hasIncoming ? (boss.enraged ? PAL.flameMid : PAL.goldMid) : PAL.bgLight;
-    for (let y = 278 + oy; y < zoneY - goodHalf; y += 14) {
+    for (let y = railTop + 6; y < zoneY - goodHalf; y += 14) {
       rect(lx - 20, y, 2, 6, railCol);
       rect(lx + 18, y, 2, 6, railCol);
     }
@@ -642,7 +674,7 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
     ctx.font = "bold 12px 'Galmuri11', monospace";
     ctx.textAlign = 'center';
     ctx.fillStyle = inZone ? PAL.limeHi : PAL.stairTop;
-    ctx.fillText(lane === -1 ? '◀' : '▶', lx, Math.max(462 + oy, zy + zh + 16));
+    ctx.fillText(lane === -1 ? '◀' : '▶', lx, Math.max(L.floorY + 18 + oy, zy + zh + 16));
   });
 
   // 2) 폭탄 고블린 군주 스프라이트 (boss_sheet.png 또는 노말 맵 베이킹 프로시저럴 보스 우선)
@@ -787,21 +819,22 @@ function renderBombLordArena(bx, by, wf, ox, oy) {
     : boss.enraged
       ? '🔥 분노 1.25x! 2연속 폭탄 ◀ / ▶ 킥백!'
       : '💣 타겟 존에 맞춰 ◀ / ▶ 얼굴로 킥백!';
-  rect(20, 104, W - 40, 24, PAL.void);
-  rect(22, 106, W - 44, 20, barBg);
+  rect(20, L.bannerY, W - 40, 24, PAL.void);
+  rect(22, L.bannerY + 2, W - 44, 20, barBg);
   ctx.font = "bold 11px 'Galmuri11', sans-serif";
   ctx.textAlign = 'center';
   ctx.fillStyle = barFg;
-  ctx.fillText(barText, W / 2, 120);
+  ctx.fillText(barText, W / 2, L.bannerY + 16);
 }
 
 function renderBossArena() {
+  const L = getBossLayout();
   const ox = Math.round(S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
   const oy = Math.round(S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
   rect(0, 0, W, H, PAL.void);
-  rect(0, 445, W, H - 445, PAL.bgMid);
-  rect(0, 443, W, 4, PAL.goldMid);
+  rect(0, L.floorY, W, H - L.floorY, PAL.bgMid);
+  rect(0, L.floorY - 2, W, 4, PAL.goldMid);
 
   const bx = W / 2 + ox + (boss.hurtShake > 0 ? (S.tickCount % 2 === 0 ? 4 : -4) : 0);
   const by = Math.round(boss.dropY) + oy;
@@ -838,7 +871,7 @@ function renderBossArena() {
     Lighting.addLight(bx + boss.attackDir * 90, by - 28, 130, 1.3, 'warm', 38);
   }
   if (S.feverTimer > 0) {
-    Lighting.addLight(W / 2 + ox, 420 + oy, 180, 1.65, 'warm', 44);
+    Lighting.addLight(W / 2 + ox, L.heroY - 24 + oy, 180, 1.65, 'warm', 44);
   }
   if (boss.lightningBoltTimer > 0) {
     Lighting.addLight(bx, by - 16, 210, 2.1, 'cool', 46);
@@ -883,9 +916,9 @@ function renderBossArena() {
       rect(wx - 17, by - 63, 34, 96, wCol);
       ctx.font = "bold 18px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
       ctx.fillText('!', wx, by - 8);
-      rect(24, 106, W - 48, 24, PAL.flameMid);
+      rect(24, L.bannerY + 2, W - 48, 24, PAL.flameMid);
       ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-      ctx.fillText(boss.guardWarnSide === -1 ? '⚠ 왼쪽 강철 방패 예고!' : '⚠ 오른쪽 강철 방패 예고!', W / 2, 122);
+      ctx.fillText(boss.guardWarnSide === -1 ? '⚠ 왼쪽 강철 방패 예고!' : '⚠ 오른쪽 강철 방패 예고!', W / 2, L.bannerY + 18);
     }
 
     // 전개된 거대 강철 방패 + 열린 약점 방향 표시
@@ -910,9 +943,9 @@ function renderBossArena() {
       ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
       ctx.fillText(boss.guardSide === -1 ? '약점 ▶' : '◀ 약점', openX, by - 11);
 
-      rect(20, 106, W - 40, 24, PAL.goldMid);
+      rect(20, L.bannerY + 2, W - 40, 24, PAL.goldMid);
       ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-      ctx.fillText(boss.guardSide === -1 ? '🛡️ 왼쪽 강철 방패! ▶ 오른쪽 약점(1.2x)!' : '🛡️ 오른쪽 강철 방패! ◀ 왼쪽 약점(1.2x)!', W / 2, 122);
+      ctx.fillText(boss.guardSide === -1 ? '🛡️ 왼쪽 강철 방패! ▶ 오른쪽 약점(1.2x)!' : '🛡️ 오른쪽 강철 방패! ◀ 왼쪽 약점(1.2x)!', W / 2, L.bannerY + 18);
     }
   } else if (boss.type === 'bomb_lord') {
     renderBombLordArena(bx, by, wf, ox, oy);
@@ -951,38 +984,46 @@ function renderBossArena() {
       const rad = Math.round(18 + (boss.telegraphTimer / boss.telegraphMax) * 32);
       ctx.strokeStyle = PAL.goldHi; ctx.lineWidth = 4;
       ctx.strokeRect(bx + boss.attackDir * 90 - rad, by - 30 - rad, rad * 2, rad * 2);
-      rect(24, 106, W - 48, 24, PAL.trapMid);
+      rect(24, L.bannerY + 2, W - 48, 24, PAL.trapMid);
       ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-      ctx.fillText(boss.attackDir === -1 ? '! ◀ 왼쪽 패링! (← / A)' : '! ▶ 오른쪽 패링! (→ / D)', W / 2, 122);
+      ctx.fillText(boss.attackDir === -1 ? '! ◀ 왼쪽 패링! (← / A)' : '! ▶ 오른쪽 패링! (→ / D)', W / 2, L.bannerY + 18);
     } else if (isG) {
-      rect(24, 106, W - 48, 24, PAL.goldMid);
+      rect(24, L.bannerY + 2, W - 48, 24, PAL.goldMid);
       ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-      ctx.fillText(`💫 GROGGY ${boss.groggyTimer.toFixed(1)}s · 양쪽 광속 연타!`, W / 2, 122);
+      ctx.fillText(`💫 GROGGY ${boss.groggyTimer.toFixed(1)}s · 양쪽 광속 연타!`, W / 2, L.bannerY + 18);
     }
   }
 
-  if (boss.lightningBoltTimer > 0) rect(bx - 10, 64, 20, by - 40, PAL.cyanMid);
-  drawRaymanHero(W / 2 + ox, 444 + oy);
+  if (boss.lightningBoltTimer > 0) rect(bx - 10, L.hudBottom, 20, Math.max(40, by - L.hudBottom + 24), PAL.cyanMid);
+  drawRaymanHero(W / 2 + ox, L.heroY + oy);
   if (boss.stunTimer > 0) {
     const sx = W / 2 + ox + (S.tickCount % 4 < 2 ? -3 : 3);
-    rect(sx - 26, 392 + oy, 52, 14, PAL.void);
-    rect(sx - 24, 394 + oy, 48, 10, PAL.trapMid);
+    const stunY = L.heroY - 52 + oy;
+    rect(sx - 26, stunY, 52, 14, PAL.void);
+    rect(sx - 24, stunY + 2, 48, 10, PAL.trapMid);
     ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-    ctx.fillText('STUN!', sx, 402 + oy);
+    ctx.fillText('STUN!', sx, stunY + 10);
   }
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
 
-  // Boss HUD
-  rect(0, 0, W, 72, PAL.void); rect(0, 72, W, 2, PAL.trapMid);
-  ctx.font = "bold 11px 'Galmuri11', monospace"; ctx.textAlign = 'left'; ctx.fillStyle = PAL.goldHi;
-  ctx.fillText(`👹 ${boss.name}`, 12, 16);
-  ctx.textAlign = 'right'; ctx.fillText(`HP ${Math.ceil(boss.hp)}/${boss.maxHp}`, W - 12, 16);
-  rect(12, 22, W - 24, 14, PAL.bgDark);
-  rect(12, 22, Math.max(0, Math.round((boss.hp / boss.maxHp) * (W - 24))), 14, PAL.trapMid);
-  rect(12, 42, W - 24, 9, PAL.bgDark);
-  rect(12, 42, Math.max(0, Math.round((Math.max(0, boss.timeLeft) / boss.maxTime) * (W - 24))), 9, PAL.cyanMid);
-  ctx.textAlign = 'left'; ctx.fillStyle = PAL.white; ctx.fillText(`⏱ ${Math.max(0, boss.timeLeft).toFixed(1)}s`, 12, 65);
+  // Boss HUD (Safe Area 상단 여백 + PC 480×360 컴팩트 바 대응)
+  const ht = L.hudTop;
+  const pc = L.isPC;
+  if (ht > 0) rect(0, 0, W, ht, PAL.void);
+  rect(0, ht, W, L.hudH, PAL.void); rect(0, ht + L.hudH, W, 2, PAL.trapMid);
+  ctx.font = pc ? "bold 10px 'Galmuri11', monospace" : "bold 11px 'Galmuri11', monospace";
+  ctx.textAlign = 'left'; ctx.fillStyle = PAL.goldHi;
+  ctx.fillText(`👹 ${boss.name}`, 12, ht + (pc ? 13 : 16));
+  ctx.textAlign = 'right'; ctx.fillText(`HP ${Math.ceil(boss.hp)}/${boss.maxHp}`, W - 12, ht + (pc ? 13 : 16));
+  const hpY = ht + (pc ? 17 : 22), hpH = pc ? 10 : 14;
+  const tmY = ht + (pc ? 30 : 42), tmH = pc ? 6 : 9;
+  const infoY = ht + (pc ? 49 : 65);
+  rect(12, hpY, W - 24, hpH, PAL.bgDark);
+  rect(12, hpY, Math.max(0, Math.round((boss.hp / boss.maxHp) * (W - 24))), hpH, PAL.trapMid);
+  rect(12, tmY, W - 24, tmH, PAL.bgDark);
+  rect(12, tmY, Math.max(0, Math.round((Math.max(0, boss.timeLeft) / boss.maxTime) * (W - 24))), tmH, PAL.cyanMid);
+  ctx.textAlign = 'left'; ctx.fillStyle = PAL.white; ctx.fillText(`⏱ ${Math.max(0, boss.timeLeft).toFixed(1)}s`, 12, infoY);
   const shieldBreaking = S.shieldBreakTimer > 0;
   const shieldLabel = S.shieldStacks === 0 && (S.hadShield || shieldBreaking)
     ? '🛡️0 소진!'
@@ -992,41 +1033,52 @@ function renderBossArena() {
   const rightHud = boss.type === 'bomb_lord'
     ? `${shieldLabel} · 킥백 ${boss.kickStreak}연속`
     : `${shieldLabel} · HITS ${boss.hitCount}`;
-  ctx.fillText(rightHud, W - 12, 65);
+  ctx.fillText(rightHud, W - 12, infoY);
+
+  if (pc) {
+    // PC 전용 하단 모서리 초소형 픽셀 키 가이드
+    const ky = H - 18;
+    rect(8, ky, 134, 13, PAL.void);
+    rect(9, ky + 1, 132, 11, PAL.bgDark);
+    ctx.font = "bold 8px 'Galmuri7', monospace";
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PAL.stoneLight;
+    ctx.fillText('◀/▶ · A/D  ATTACK / PARRY', 13, ky + 9);
+  }
   drawBannerAndBorder();
   if (S.state === 'BOSS_INTRO') {
     const blink = S.tickCount % 6 < 3;
-    const bandY = 236;
-    const bandH = 112;
+    const bandY = L.cutinY;
+    const bandH = L.cutinH;
     // 외곽 픽셀 테두리 + 상/하 스크롤 경고 스트라이프 (32색 PAL 엄수)
-    rect(0, bandY - 12, W, bandH + 24, PAL.void);
+    rect(0, bandY - 10, W, bandH + 20, PAL.void);
     const shift = (S.tickCount * 4) % 24;
     for (let sx = -24; sx < W + 24; sx += 24) {
-      rect(sx + shift, bandY - 10, 12, 8, PAL.goldMid);
-      rect(sx - shift + 24, bandY + bandH + 2, 12, 8, PAL.goldMid);
+      rect(sx + shift, bandY - 8, 12, 6, PAL.goldMid);
+      rect(sx - shift + 24, bandY + bandH + 2, 12, 6, PAL.goldMid);
     }
     rect(0, bandY, W, bandH, blink ? PAL.trapMid : PAL.trapBot);
     rect(0, bandY + 4, W, 3, blink ? PAL.white : PAL.goldHi);
     rect(0, bandY + bandH - 7, W, 3, blink ? PAL.white : PAL.goldHi);
 
     // 굵은 WARNING!! + 보스 이름 픽셀 컷인
-    ctx.font = "900 22px 'Galmuri11', monospace";
+    ctx.font = pc ? "900 18px 'Galmuri11', monospace" : "900 22px 'Galmuri11', monospace";
     ctx.textAlign = 'center';
     ctx.fillStyle = PAL.void;
-    ctx.fillText('⚠ WARNING!!', W / 2 + 2, bandY + 42);
+    ctx.fillText('⚠ WARNING!!', W / 2 + 2, bandY + (pc ? 32 : 42));
     ctx.fillStyle = blink ? PAL.white : PAL.goldHi;
-    ctx.fillText('⚠ WARNING!!', W / 2, bandY + 40);
+    ctx.fillText('⚠ WARNING!!', W / 2, bandY + (pc ? 30 : 40));
 
-    ctx.font = "bold 15px 'Galmuri11', sans-serif";
+    ctx.font = pc ? "bold 13px 'Galmuri11', sans-serif" : "bold 15px 'Galmuri11', sans-serif";
     ctx.fillStyle = PAL.void;
-    ctx.fillText(boss.name, W / 2 + 1, bandY + 71);
+    ctx.fillText(boss.name, W / 2 + 1, bandY + (pc ? 55 : 71));
     ctx.fillStyle = PAL.goldHi;
-    ctx.fillText(boss.name, W / 2, bandY + 70);
+    ctx.fillText(boss.name, W / 2, bandY + (pc ? 54 : 70));
 
     if (boss.introSub) {
-      ctx.font = "bold 11px 'Galmuri11', sans-serif";
+      ctx.font = pc ? "bold 10px 'Galmuri11', sans-serif" : "bold 11px 'Galmuri11', sans-serif";
       ctx.fillStyle = PAL.white;
-      ctx.fillText(boss.introSub, W / 2, bandY + 95);
+      ctx.fillText(boss.introSub, W / 2, bandY + (pc ? 75 : 95));
     }
   }
   drawFeverFrame();
@@ -1223,6 +1275,7 @@ export {
   drawWaitingMiniBoss,
   exitBossToStairs,
   finishBossStage,
+  getBossLayout,
   handleBossInput,
   renderBossArena,
   shouldShowWaitingMiniBoss,

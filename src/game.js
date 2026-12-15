@@ -1,5 +1,5 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
-import { H, PAL, W, ctx, rect } from './palette.js';
+import { H, PAL, VIEW, W, ctx, detectViewportMode, rect, resizeLogicalCanvas } from './palette.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -25,6 +25,7 @@ import {
   SKILL_POOL,
   STEP_X,
   STEP_Y,
+  VIEWPORT_CFG,
   balance,
   getBossTypeForFloor,
   getDrainPerSec,
@@ -38,14 +39,17 @@ import {
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
 import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
-import { boss, drawWaitingMiniBoss, exitBossToStairs, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
+import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
 // 공유 런 상태(S) — 여러 모듈이 읽고 쓰는 런 상태. 아래 6. GAME STATE에서 원래 순서대로 초기화됨
 // ---------------------------------------------------------------------
 export const S = {};
 
+const cabinetEl = document.getElementById('cabinet');
 const viewportWrap = document.getElementById('viewportWrap');
+const topBar = document.getElementById('topBar');
+const safeAreaProbe = document.getElementById('safeAreaProbe');
 const startOverlay = document.getElementById('startOverlay');
 const shopOverlay = document.getElementById('shopOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
@@ -334,16 +338,21 @@ function makeEnemy(kind, hp) {
   return { kind, hp: melted ? 1 : hp, maxHp: hp, meltedByFever: melted, whiteFlash: 0, hurtTimer: 0, recoilX: 0 };
 }
 
+function getActiveStepY() {
+  return VIEW.isPC ? VIEWPORT_CFG.pcStepY : (VIEWPORT_CFG.mobileStepY || STEP_Y);
+}
+
 function createStair(idx) {
   if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null };
   const prev = S.stairs[idx - 1];
+  const stepY = getActiveStepY();
 
   // 갈림길 (패턴 청크 중단)
   if (idx % FORK_INTERVAL === FORK_OFFSET) {
     S.stairChunk = null;
     return {
       index: idx, x: prev.x - STEP_X, leftX: prev.x - STEP_X, rightX: prev.x + STEP_X,
-      y: prev.y - STEP_Y, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null,
+      y: prev.y - stepY, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null,
     };
   }
 
@@ -355,7 +364,7 @@ function createStair(idx) {
     if (prev.x > STEP_X * 3) dir = -1;
     if (prev.x < -STEP_X * 3) dir = 1;
     return {
-      index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir,
+      index: idx, x: prev.x + dir * STEP_X, y: prev.y - stepY, dirFromPrev: dir,
       type: 'boss_carpet', crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null,
     };
   }
@@ -473,7 +482,7 @@ function createStair(idx) {
     S.nextBreakFloor = idx + BREAK_CFG.minInterval + Math.floor(Math.random() * span);
   }
 
-  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - STEP_Y, dirFromPrev: dir, type, crack: 0, collapsed: false, enemy, hourglass, breakLetter, pattern: patternKind };
+  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - stepY, dirFromPrev: dir, type, crack: 0, collapsed: false, enemy, hourglass, breakLetter, pattern: patternKind };
 }
 
 function ensureStairs() {
@@ -1209,9 +1218,11 @@ function updateFixed(dt) {
         S.player.x += dy.vx;
         S.player.y += dy.vy;
         if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
-        if (!dy.bounced && (S.player.y - S.cam.y) >= 176 && dy.vy > 0) {
+        const bounceRelY = Math.round(H * 0.24);
+        const dustRelY = Math.round(H * 0.31);
+        if (!dy.bounced && (S.player.y - S.cam.y) >= bounceRelY && dy.vy > 0) {
           dy.bounced = true;
-          S.player.y = S.cam.y + 176;
+          S.player.y = S.cam.y + bounceRelY;
           dy.vy = -9.4;
           dy.vx = -dy.vx * 0.72;
           dy.rotDir = -dy.rotDir;
@@ -1222,11 +1233,11 @@ function updateFixed(dt) {
           PixelFX.smoke(S.player.x - 10, S.player.y - 4);
           PixelFX.smoke(S.player.x + 10, S.player.y - 4);
           PixelFX.text(S.player.x, S.player.y - 26, '으악!', PAL.goldHi, true);
-        } else if (dy.bounced && !dy.bottomDustDone && (S.player.y - S.cam.y) >= 230 && dy.vy > 0) {
+        } else if (dy.bounced && !dy.bottomDustDone && (S.player.y - S.cam.y) >= dustRelY && dy.vy > 0) {
           dy.bottomDustDone = true;
           SFX.deathLand();
-          PixelFX.burst(S.player.x, S.cam.y + 190, 14, [PAL.white, PAL.stairTop, PAL.cyanMid], -2.4);
-          PixelFX.smoke(S.player.x, S.cam.y + 188);
+          PixelFX.burst(S.player.x, S.cam.y + bounceRelY + 14, 14, [PAL.white, PAL.stairTop, PAL.cyanMid], -2.4);
+          PixelFX.smoke(S.player.x, S.cam.y + bounceRelY + 12);
         }
       }
     } else {
@@ -1286,9 +1297,10 @@ function updateFixed(dt) {
   }
 
   if (S.state === 'BOSS_INTRO') {
+    const targetBossY = getBossLayout().bossY;
     boss.introTimer -= dt;
-    boss.dropY += (260 - boss.dropY) * 0.22;
-    if (boss.introTimer <= 0) { boss.dropY = 260; S.state = 'BOSS_FIGHT'; S.cam.shake = 8; SFX.hit(); }
+    boss.dropY += (targetBossY - boss.dropY) * 0.22;
+    if (boss.introTimer <= 0) { boss.dropY = targetBossY; S.state = 'BOSS_FIGHT'; S.cam.shake = 8; SFX.hit(); }
     PixelFX.update(); return;
   }
   if (S.state === 'BOSS_OUTRO') {
@@ -1436,12 +1448,14 @@ function updateFixed(dt) {
 // =====================================================================
 function drawFeverBackdrop() {
   // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)
+  const isPC = VIEW.isPC;
   rect(0, 0, W, H, PAL.void);
-  rect(0, H - 240, W, 140, PAL.trapBot);
+  rect(0, H - (isPC ? 150 : 240), W, isPC ? 90 : 140, PAL.trapBot);
+  const farH = isPC ? 96 : 150;
   const farX = Math.floor(-S.cam.x * 0.14);
-  for (let i = -2; i < 6; i++) {
+  for (let i = -2; i < 8; i++) {
     const bx = ((i * 108 + farX) % (W + 216)) - 76;
-    rect(bx, H - 150, 72, 150, PAL.woodDark);
+    rect(bx, H - farH, 72, farH, PAL.woodDark);
   }
   const lineCols = [PAL.flameMid, PAL.goldMid, PAL.trapMid];
   const speedXs = [14, 30, 48, 66, 84, W - 86, W - 68, W - 50, W - 32, W - 16];
@@ -1470,19 +1484,20 @@ function drawFeverFrame() {
 function drawFeverBanner() {
   if (S.feverTimer <= 0) return;
   const pulse = S.tickCount % 12 < 6;
-  const bw = pulse ? 236 : 224;
+  const bw = pulse ? 228 : 216;
   const bx = Math.round((W - bw) / 2);
-  const by = 92;
-  rect(bx - 3, by - 3, bw + 6, 30, PAL.void);
-  rect(bx, by, bw, 24, pulse ? PAL.flameMid : PAL.trapMid);
+  const by = VIEW.hudTop + (VIEW.isPC ? 50 : 92);
+  const bh = VIEW.isPC ? 20 : 24;
+  rect(bx - 3, by - 3, bw + 6, bh + 6, PAL.void);
+  rect(bx, by, bw, bh, pulse ? PAL.flameMid : PAL.trapMid);
   rect(bx + 2, by + 2, bw - 4, 2, pulse ? PAL.white : PAL.goldHi);
-  rect(bx + 2, by + 20, bw - 4, 2, PAL.goldMid);
-  ctx.font = "900 13px 'Galmuri11', monospace";
+  rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
+  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
-  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + 18);
+  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
   ctx.fillStyle = pulse ? PAL.white : PAL.goldHi;
-  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2, by + 17);
+  ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2, by + (VIEW.isPC ? 14 : 17));
 }
 
 function drawShieldShards(ox, oy) {
@@ -1501,7 +1516,7 @@ function drawLightningBolt(ox, oy) {
   const tx = Math.round(ox + S.lightningBolt.x);
   const ty = Math.round(oy + S.lightningBolt.y);
   const segs = S.lightningBolt.offsets;
-  const topY = 62;
+  const topY = VIEW.hudTop + (VIEW.isPC ? 44 : 62);
   const stepY = (ty - topY) / segs.length;
   const flash = S.tickCount % 4 < 2;
   const midCol = flash ? PAL.goldHi : PAL.cyanMid;
@@ -1525,7 +1540,7 @@ function drawLightningBolt(ox, oy) {
 }
 
 function drawShieldHUD() {
-  const baseY = 66;
+  const baseY = VIEW.hudTop + (VIEW.isPC ? 47 : 66);
   const intact = Math.min(S.shieldStacks, 8);
   for (let i = 0; i < intact; i++) {
     const ix = 12 + i * 16;
@@ -1745,19 +1760,20 @@ function drawBossCountdownBanner() {
   const rem = S.nextBossFloor - S.floor;
   if (rem < 1 || rem > BOSS_APPROACH_STEPS) return;
   const blink = S.tickCount % 10 < 5;
-  const bw = 228;
+  const bw = VIEW.isPC ? 210 : 228;
   const bx = Math.round((W - bw) / 2);
-  const by = S.feverTimer > 0 ? 124 : 94;
-  rect(bx - 3, by - 3, bw + 6, 30, PAL.void);
-  rect(bx, by, bw, 24, blink ? PAL.trapMid : PAL.trapBot);
+  const by = VIEW.hudTop + (VIEW.isPC ? (S.feverTimer > 0 ? 74 : 50) : (S.feverTimer > 0 ? 124 : 94));
+  const bh = VIEW.isPC ? 20 : 24;
+  rect(bx - 3, by - 3, bw + 6, bh + 6, PAL.void);
+  rect(bx, by, bw, bh, blink ? PAL.trapMid : PAL.trapBot);
   rect(bx + 2, by + 2, bw - 4, 2, blink ? PAL.white : PAL.goldHi);
-  rect(bx + 2, by + 20, bw - 4, 2, PAL.goldMid);
-  ctx.font = "900 13px 'Galmuri11', monospace";
+  rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
+  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
-  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2 + 1, by + 18);
+  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
   ctx.fillStyle = blink ? PAL.white : PAL.goldHi;
-  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2, by + 17);
+  ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2, by + (VIEW.isPC ? 14 : 17));
 }
 
 function drawBreakLetterItem(s, ox, oy) {
@@ -1766,7 +1782,7 @@ function drawBreakLetterItem(s, ox, oy) {
   const bx = Math.round(ox + s.x);
   const by = Math.round(oy + s.y - 18 + bob);
   const gleam = (S.tickCount >> 3) % 2 === 0;
-  // PAL 골드/밝은 노랑/흰색(#ffd952, #fff3a1, #ffffff) 픽셀 배지
+  // PAL 골드/밝은 노랑/흰색 픽셀 배지
   rect(bx - 9, by - 9, 18, 18, PAL.void);
   rect(bx - 7, by - 7, 14, 14, PAL.goldMid);
   rect(bx - 7, by - 7, 14, 3, PAL.goldHi);
@@ -1783,10 +1799,10 @@ function drawBreakLetterItem(s, ox, oy) {
 
 function drawBreakHUD() {
   const letters = BREAK_CFG.letters;
-  const slotW = 16, slotH = 16, gap = 2;
+  const slotW = VIEW.isPC ? 14 : 16, slotH = VIEW.isPC ? 14 : 16, gap = 2;
   const totalW = letters.length * slotW + (letters.length - 1) * gap;
   const startX = W - 12 - totalW;
-  const baseY = 65;
+  const baseY = VIEW.hudTop + (VIEW.isPC ? 47 : 65);
   const flashAll = S.breakCompleteFlash > 0 && (S.tickCount % 6 < 3);
 
   for (let i = 0; i < letters.length; i++) {
@@ -1797,19 +1813,53 @@ function drawBreakHUD() {
       rect(sx, baseY, slotW, slotH, flashAll ? PAL.goldHi : PAL.goldMid);
       rect(sx, baseY, slotW, 2, PAL.white);
       rect(sx, baseY, 2, 2, PAL.white);
-      ctx.font = "900 10px 'Galmuri11', monospace";
+      ctx.font = VIEW.isPC ? "900 9px 'Galmuri7', monospace" : "900 10px 'Galmuri11', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.void;
-      ctx.fillText(letters[i], sx + slotW / 2, baseY + 12);
+      ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
     } else {
       rect(sx, baseY, slotW, slotH, PAL.bgMid);
       rect(sx, baseY, slotW, 2, PAL.bgLight);
-      ctx.font = "bold 10px 'Galmuri11', monospace";
+      ctx.font = VIEW.isPC ? "bold 9px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.stairMid;
-      ctx.fillText(letters[i], sx + slotW / 2, baseY + 12);
+      ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
     }
   }
+}
+
+function drawPCKeyGuide() {
+  if (!VIEW.isPC) return;
+  const y = H - 20;
+  // 좌하단: 초소형 키보드 이동/공격 가이드
+  rect(8, y, 108, 14, PAL.void);
+  rect(9, y + 1, 106, 12, PAL.bgDark);
+  rect(10, y + 2, 104, 1, PAL.bgLight);
+  ctx.font = "bold 8px 'Galmuri7', monospace";
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PAL.stoneLight;
+  ctx.fillText('◀/▶ · A/D  STEP', 14, y + 10);
+
+  // 우하단: 번개 돌진 게이지 + [SPACE/SHIFT] 키 가이드 (하단 터치 버튼 숨김 대체)
+  const pct = Math.max(0, Math.min(100, Math.floor((S.lightningGauge / LIGHTNING_CFG.chargeMax) * 100)));
+  const ready = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
+  const bw = 136, bx = W - bw - 8;
+  const blinkPhase = (S.tickCount >> 2) & 3;
+  const bgCol = ready
+    ? (blinkPhase === 0 ? PAL.goldMid : blinkPhase === 1 ? PAL.goldHi : blinkPhase === 2 ? PAL.white : PAL.cyanMid)
+    : PAL.bgDark;
+  const borderCol = ready ? (blinkPhase % 2 === 0 ? PAL.white : PAL.goldHi) : PAL.void;
+  rect(bx - 1, y - 1, bw + 2, 16, borderCol);
+  rect(bx, y, bw, 14, bgCol);
+  if (!ready && pct > 0) {
+    const fw = Math.round((bw - 2) * (pct / 100));
+    rect(bx + 1, y + 1, fw, 12, PAL.bgMid);
+    rect(bx + 1, y + 1, fw, 2, PAL.cyanMid);
+  }
+  ctx.font = "bold 8px 'Galmuri7', monospace";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = ready ? PAL.void : PAL.hanji;
+  ctx.fillText(ready ? '⚡ READY [SPACE/SHIFT]' : `⚡ ${pct}% [SPACE/SHIFT]`, bx + bw / 2, y + 10);
 }
 
 function render() {
@@ -1819,8 +1869,10 @@ function render() {
   if (S.feverTimer > 0) drawFeverBackdrop();
   else drawBackground();
 
+  // PC(480×360): 상단 74% 지점(하단 ~26%) 고정 · 모바일(360×H): 하단 33% 지점(상단 67%) 고정
+  const anchorY = VIEW.isPC ? VIEWPORT_CFG.pcPlayerAnchorY : (1 - VIEWPORT_CFG.playerBottomRatio);
   const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
-  const oy = Math.round(H * 0.68 - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
+  const oy = Math.round(H * anchorY - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
   // 실시간 2D 점광원 수집 시작 (광원 1: 던전 횃불은 0패스에서 자동 등록, 광원 3: 번개/피버, 광원 4: 타격 섬광)
   Lighting.beginFrame();
@@ -1841,8 +1893,8 @@ function render() {
 
   const isTele = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
   const wSteps = getWarpSteps();
-  const minI = Math.max(0, S.floor - 10);
-  const maxI = Math.min(S.stairs.length - 1, S.floor + 22);
+  const minI = Math.max(0, S.floor - 12);
+  const maxI = Math.min(S.stairs.length - 1, S.floor + 28);
   // 0패스: 보스 층 도달 발판 뒤쪽 던전 아치 입구 & 횃불 (계단·플레이어를 가리지 않는 배경 레이어)
   for (let i = minI; i <= maxI; i++) {
     const st = S.stairs[i];
@@ -1891,28 +1943,39 @@ function render() {
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
 
-  // HUD
-  rect(0, 0, W, 60, PAL.void); rect(0, 60, W, 2, S.feverTimer > 0 ? PAL.goldMid : PAL.bgLight);
-  rect(12, 10, W - 24, 14, PAL.bgDark);
-  rect(12, 10, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), 14, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
-  if (S.feverTimer > 0) {
-    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
-    ctx.fillText('🔥 TIME FREEZE', W / 2, 21);
-  }
-  rect(12, 28, W - 24, 6, PAL.bgDark);
-  rect(12, 28, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), 6, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
+  // HUD (PC 480×360 컴팩트 42px 바 / 모바일 360×H Safe Area + 60px 바)
+  const ht = VIEW.hudTop;
+  const isPC = VIEW.isPC;
+  if (ht > 0) rect(0, 0, W, ht, PAL.void);
+  const hudH = isPC ? 42 : 60;
+  rect(0, ht, W, hudH, PAL.void); rect(0, ht + hudH, W, 2, S.feverTimer > 0 ? PAL.goldMid : PAL.bgLight);
 
-  ctx.font = "bold 13px 'Galmuri11', monospace"; ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
-  ctx.fillText(`${S.floor}F`, 12, 51);
-  ctx.fillStyle = PAL.flameMid; ctx.fillText(`🥊${S.kickKOs}`, 66, 51);
-  ctx.textAlign = 'center'; ctx.fillStyle = PAL.stairTop; ctx.fillText(`${S.combo} COMBO`, W / 2 + 10, 51);
-  ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, 51);
+  const tBarY = ht + (isPC ? 6 : 10), tBarH = isPC ? 10 : 14;
+  const fBarY = ht + (isPC ? 18 : 28), fBarH = isPC ? 4 : 6;
+  const textY = ht + (isPC ? 36 : 51);
+  rect(12, tBarY, W - 24, tBarH, PAL.bgDark);
+  rect(12, tBarY, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), tBarH, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
+  if (S.feverTimer > 0) {
+    ctx.font = isPC ? "bold 8px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
+    ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.fillText('🔥 TIME FREEZE', W / 2, tBarY + (isPC ? 8 : 11));
+  }
+  rect(12, fBarY, W - 24, fBarH, PAL.bgDark);
+  rect(12, fBarY, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), fBarH, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
+
+  ctx.font = isPC ? "bold 11px 'Galmuri11', monospace" : "bold 13px 'Galmuri11', monospace";
+  ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
+  ctx.fillText(`${S.floor}F`, 12, textY);
+  ctx.fillStyle = PAL.flameMid; ctx.fillText(`🥊${S.kickKOs}`, isPC ? 74 : 66, textY);
+  ctx.textAlign = 'center'; ctx.fillStyle = PAL.stairTop; ctx.fillText(`${S.combo} COMBO`, W / 2 + (isPC ? 0 : 10), textY);
+  ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, textY);
 
   drawShieldHUD();
   drawBreakHUD();
   drawFeverBanner();
   drawBossCountdownBanner();
   drawBannerAndBorder();
+  drawPCKeyGuide();
   drawFeverFrame();
 
   // 번개 돌진 시작 1프레임 번개 플래시 (PAL 밝은 노랑/흰색, 정확히 1프레임)
@@ -1959,9 +2022,13 @@ traitCards.forEach((c) => c.addEventListener('click', () => { ensureAudio(); sel
 
 btnStart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 btnRestart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
-btnTestBoss1.addEventListener('click', () => startBossStage('iron_giant'));
-btnTestBoss2.addEventListener('click', () => startBossStage('slime_king'));
-btnTestBoss3.addEventListener('click', () => startBossStage('bomb_lord'));
+const launchBossTest = (type) => {
+  if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');
+  startBossStage(type);
+};
+btnTestBoss1.addEventListener('click', () => launchBossTest('iron_giant'));
+btnTestBoss2.addEventListener('click', () => launchBossTest('slime_king'));
+btnTestBoss3.addEventListener('click', () => launchBossTest('bomb_lord'));
 
 function flushPendingDir() {
   const d = pendingDir;
@@ -2063,7 +2130,7 @@ window.addEventListener('keydown', (e) => {
     else if (code === 'Digit3' && S.currentShopOffers[2]) pickSkill(S.currentShopOffers[2].id);
     return;
   }
-  if (S.state === 'PLAYING' && code === 'Space' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+  if (S.state === 'PLAYING' && (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
     ensureAudio();
     triggerManualLightningDash();
     return;
@@ -2187,27 +2254,116 @@ function loop(ts) {
 }
 
 // ---------------------------------------------------------------------
-// 화면 배율 — 720×1280 캔버스를 기기 픽셀 기준 정수 배율(0.5·1·2·3·4배)로 표시해 도트 굵기를 고르게 유지.
-// 정수 배율로 맞추면 화면의 85% 미만만 쓰게 되는 경우(대부분의 폰)에는 꽉 채우는 비정수 배율을 사용.
+// PC(480×360 4:3 정수 스케일) / 모바일(360×Adaptive H 640~820 + Safe Area) 자동 전환 동기화
 // ---------------------------------------------------------------------
-function fitCanvasToDevicePixels() {
-  const cv = ctx.canvas;
-  const dpr = window.devicePixelRatio || 1;
-  const availW = viewportWrap.clientWidth, availH = viewportWrap.clientHeight;
-  if (!availW || !availH) return;
-  const fit = Math.min((availW * dpr) / cv.width, (availH * dpr) / cv.height);
-  let k = fit;
-  const steps = [0.5, 1, 2, 3, 4].filter((c) => c <= fit + 1e-6);
-  if (steps.length && steps[steps.length - 1] / fit >= 0.85) k = steps[steps.length - 1];
-  cv.style.width = `${(cv.width * k) / dpr}px`;
-  cv.style.height = `${(cv.height * k) / dpr}px`;
+let _panelAutoCollapsed = false;
+
+function readSafeAreaInsets() {
+  let top = 0, bottom = 0;
+  try {
+    if (safeAreaProbe && typeof window.getComputedStyle === 'function') {
+      const cs = window.getComputedStyle(safeAreaProbe);
+      top = parseFloat(cs.paddingTop) || 0;
+      bottom = parseFloat(cs.paddingBottom) || 0;
+    }
+  } catch (e) {}
+  return { top, bottom };
 }
+
+function hasFinePointerEnv() {
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  } catch (e) {
+    return false;
+  }
+}
+
+function syncViewport() {
+  const prevW = W;
+  const prevH = H;
+  const prevIsPC = VIEW.isPC;
+  const winW = (typeof window !== 'undefined' && window.innerWidth) || 360;
+  const winH = (typeof window !== 'undefined' && window.innerHeight) || 780;
+  const mode = detectViewportMode(winW, winH, hasFinePointerEnv());
+  const isPC = mode === 'pc';
+
+  try {
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('mode-pc', isPC);
+      document.body.classList.toggle('mode-mobile', !isPC);
+    }
+  } catch (e) {}
+
+  // 최초 로드 시 밸런스 패널을 접어 PC 1440×1080 정수 스케일 및 모바일 풀스크린 시야를 가리지 않음
+  if (!_panelAutoCollapsed && balancePanel) {
+    balancePanel.classList.add('collapsed');
+    _panelAutoCollapsed = true;
+  }
+
+  let res;
+  if (isPC) {
+    // PC(480×360): 창 전체(winW × winH) 기준 최대 정수 배율(Math.floor) 우선 적용
+    res = resizeLogicalCanvas(winW, winH, 0, 0, 'pc');
+    if (cabinetEl && cabinetEl.style) {
+      const nextW = `${res.cssW}px`;
+      const nextH = `${res.cssH}px`;
+      if (cabinetEl.style.width !== nextW) cabinetEl.style.width = nextW;
+      if (cabinetEl.style.height !== nextH) cabinetEl.style.height = nextH;
+    }
+  } else {
+    // 모바일(360×Adaptive H): 풀스크린(100dvw × 100dvh) + Safe Area 적용
+    if (cabinetEl && cabinetEl.style) {
+      if (cabinetEl.style.width) cabinetEl.style.width = '';
+      if (cabinetEl.style.height) cabinetEl.style.height = '';
+    }
+    let vw = winW;
+    let vh = winH;
+    try {
+      if (viewportWrap && typeof viewportWrap.getBoundingClientRect === 'function') {
+        const r = viewportWrap.getBoundingClientRect();
+        if (r && r.width > 10 && r.height > 10) {
+          vw = r.width;
+          vh = r.height;
+        }
+      }
+    } catch (e) {}
+
+    const safe = readSafeAreaInsets();
+    let hudTopCss = safe.top;
+    try {
+      if (topBar && typeof topBar.getBoundingClientRect === 'function') {
+        const tr = topBar.getBoundingClientRect();
+        if (tr && tr.bottom > hudTopCss) hudTopCss = tr.bottom;
+      }
+    } catch (e) {}
+
+    res = resizeLogicalCanvas(vw, vh, hudTopCss, safe.bottom, 'mobile');
+  }
+
+  // PC↔모바일 전환 시 기존 생성된 계단의 수직 간격(STEP_Y)도 함께 보정
+  if (prevIsPC !== res.isPC && S.stairs && S.stairs.length > 0) {
+    const sy = getActiveStepY();
+    for (let i = 0; i < S.stairs.length; i++) S.stairs[i].y = -i * sy;
+    const cur = S.stairs[S.floor];
+    if (cur && S.state !== 'DYING') {
+      S.player.y = cur.y;
+      S.cam.y = cur.y;
+    }
+  }
+  if (res.w !== prevW || res.h !== prevH || prevIsPC !== res.isPC) requestInterpSnap();
+  return res;
+}
+
 try {
-  fitCanvasToDevicePixels();
-  window.addEventListener('resize', fitCanvasToDevicePixels);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(fitCanvasToDevicePixels).observe(viewportWrap);
+  window.addEventListener('resize', () => { syncViewport(); });
+  window.addEventListener('orientationchange', () => { syncViewport(); });
+  if (typeof window !== 'undefined' && window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', () => { syncViewport(); });
+  }
 } catch (e) {}
 
+syncViewport();
 ensureStairs();
 S.player.x = S.stairs[0].x;
 S.player.y = S.stairs[0].y;
@@ -2246,6 +2402,7 @@ export {
   showBanner,
   startGame,
   startOverlay,
+  syncViewport,
   toggleLighting,
   toggleVibration,
   triggerGameOver,
