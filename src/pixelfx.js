@@ -432,42 +432,153 @@ const PixelFX = {
 // =====================================================================
 // 14. RENDERER (5-LAYER PARALLAX + RAYMAN HERO + BOSS ARENA)
 // =====================================================================
+// ---------------------------------------------------------------------
+// 배경 (방식 B): 0층 바닥 1장 + 25층마다 바뀌는 하늘색(코드) + 공중 패럴랙스 파츠 무한 스폰
+//   bg_parts 칸: 0 구름 · 1 학 · 2 산봉우리 · 3 소나무 가지 · 4 도깨비불 · 5 청사초롱
+//   bg_parts_dim = 같은 배치의 어두운 원경 톤. 모두 lit:false(광원 재채색 없음), 반투명 없음.
+// ---------------------------------------------------------------------
+const BG_ZONE_LEN = 25;
+const BG_P = { CLOUD: 0, CRANE: 1, MOUNTAIN: 2, PINE: 3, FIRE: 4, LANTERN: 5 };
+// 구간: 0 한옥 밤하늘 → 1 단청 궁궐 → 2 일월오봉도 산수 → 3 도깨비불 궁궐 → 반복
+const BG_ZONES = [
+  { sky: ['ink', 'night', 'blueDark'], stars: true, moon: true, sun: false,
+    layers: [
+      { p: 0.10, cell: 150, dim: true, parts: [[BG_P.CLOUD, 3]], fill: 0.8 },
+      { p: 0.25, cell: 170, dim: false, parts: [[BG_P.CLOUD, 2], [BG_P.CRANE, 2]], fill: 0.7 },
+    ] },
+  { sky: ['ink', 'night', 'greenDark'], stars: true, moon: false, sun: false,
+    layers: [
+      { p: 0.10, cell: 140, dim: true, parts: [[BG_P.CLOUD, 2], [BG_P.PINE, 1]], fill: 0.7 },
+      { p: 0.40, cell: 190, dim: false, edge: true, parts: [[BG_P.LANTERN, 3], [BG_P.PINE, 2]], fill: 0.85 },
+    ] },
+  { sky: ['ink', 'night', 'blueDark'], stars: false, moon: true, sun: true,
+    layers: [
+      { p: 0.08, cell: 120, dim: true, scale: 2, parts: [[BG_P.MOUNTAIN, 1]], fill: 0.9 },
+      { p: 0.22, cell: 150, dim: false, parts: [[BG_P.CLOUD, 2], [BG_P.CRANE, 2]], fill: 0.7 },
+      { p: 0.45, cell: 220, dim: false, edge: true, parts: [[BG_P.PINE, 1]], fill: 0.7 },
+    ] },
+  { sky: ['ink', 'violetDark', 'night'], stars: false, moon: false, sun: false,
+    layers: [
+      { p: 0.10, cell: 150, dim: true, parts: [[BG_P.CLOUD, 2], [BG_P.PINE, 1]], fill: 0.7 },
+      { p: 0.30, cell: 120, dim: false, parts: [[BG_P.FIRE, 1]], fill: 0.75 },
+      { p: 0.55, cell: 230, dim: false, edge: true, parts: [[BG_P.FIRE, 1], [BG_P.PINE, 1]], fill: 0.6 },
+    ] },
+];
+
+function bgHash(a, b) {
+  let h = (a * 374761393 + b * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// 하늘 띠는 구간·화면 크기가 바뀔 때만 오프스크린 캔버스에 다시 그림 (매 프레임 수천 번 fillRect 방지)
+const skyCache = { key: '', canvas: null };
+function drawSkyBands(keys) {
+  const key = `${keys.join(',')}|${W}x${H}`;
+  if (skyCache.key !== key) {
+    const c = skyCache.canvas || document.createElement('canvas');
+    c.width = W; c.height = H; // 논리 해상도 1:1 (2px 단위 디더라 RES 확대해도 픽셀 정렬 유지)
+    const g = c.getContext('2d');
+    const fill = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    // 위 45% · 30% · 나머지 비율의 띠 + 경계마다 12px 3단계 체커 디더 (25%·50%·75%)
+    const stops = [0, 0.45, 0.75, 1];
+    for (let i = 0; i < keys.length; i++) {
+      const y0 = Math.round(H * stops[i]), y1 = Math.round(H * stops[i + 1]);
+      fill(0, y0, W, y1 - y0 + 1, PAL[keys[i]]);
+    }
+    for (let i = 1; i < keys.length; i++) {
+      const yb = Math.round(H * stops[i]);
+      const up = PAL[keys[i]], down = PAL[keys[i - 1]];
+      for (let r = 0; r < 6; r++) {
+        const lvlA = r < 2 ? 1 : r < 4 ? 2 : 3; // 경계 위: 아래 색이 25%→75% 스며듦
+        const lvlB = r < 2 ? 3 : r < 4 ? 2 : 1; // 경계 아래: 위 색이 75%→25%
+        for (let x = 0; x < W; x += 2) {
+          const cc = ((x >> 1) + r) & 3;
+          if (cc < lvlA) fill(x, yb - 12 + r * 2, 2, 2, up);
+          if (cc < lvlB) fill(x, yb + r * 2, 2, 2, down);
+        }
+      }
+    }
+    skyCache.canvas = c; skyCache.key = key;
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(skyCache.canvas, 0, 0, W, H);
+}
+
+function drawPixelDisc(cx, cy, r, col, rimCol) {
+  for (let dy = -r; dy <= r; dy++) {
+    const hw = Math.floor(Math.sqrt(r * r - dy * dy));
+    rect(cx - hw, cy + dy, hw * 2 + 1, 1, rimCol && Math.abs(dy) > r - 2 ? rimCol : col);
+  }
+  if (rimCol) {
+    for (let dy = -r + 2; dy <= r - 2; dy++) {
+      const hw = Math.floor(Math.sqrt(r * r - dy * dy));
+      rect(cx - hw, cy + dy, 1, 1, rimCol); rect(cx + hw, cy + dy, 1, 1, rimCol);
+    }
+  }
+}
+
 function drawBackground() {
-  const isClouds = S.floor >= 25 && S.floor < 50;
-  const isSpace = S.floor >= 50;
   const isPC = VIEW.isPC;
-  rect(0, 0, W, H, isSpace ? PAL.void : isClouds ? PAL.trapBot : PAL.bgDark);
-  if (isClouds) rect(0, H - (isPC ? 136 : 220), W, isPC ? 74 : 110, PAL.goldBot);
+  if (S.floor === 0 || S.bgStartY === undefined) S.bgStartY = S.cam.y;
+  const rise = Math.max(0, S.bgStartY - S.cam.y); // 시작점 대비 올라간 높이(논리 px)
+  const zoneIdx = Math.floor(S.floor / BG_ZONE_LEN) % BG_ZONES.length;
+  const zone = BG_ZONES[zoneIdx];
 
-  // Stars & Moon
-  const starTop = VIEW.hudTop + (isPC ? 44 : 40);
-  const starSpan = Math.max(80, H - (isPC ? 80 : 120) - starTop);
-  for (let i = 0; i < 22; i++) {
-    rect((i * 73 + 19) % W, ((i * 97 + Math.floor(S.floor * 0.8)) % starSpan) + starTop, 2, 2, isSpace ? PAL.white : PAL.stairMid);
-  }
-  const moonX = Math.round(W * 0.75);
-  const moonY = VIEW.hudTop + (isPC ? 58 : 108);
-  const moonS = isPC ? 28 : 36;
-  rect(moonX, moonY, moonS, moonS, isClouds ? PAL.goldMid : PAL.bgLight);
-  rect(moonX + Math.round(moonS * 0.22), moonY + Math.round(moonS * 0.22), Math.round(moonS * 0.56), Math.round(moonS * 0.56), isClouds ? PAL.goldHi : PAL.stairMid);
+  drawSkyBands(zone.sky);
 
-  // Far & Mid Parallax (양수 모듈로 + 동적 W 기준 타일 수 계산 → 우측/하단 빈틈 0px)
-  const farH = isPC ? 104 : Math.round(H * 0.24);
-  const midH = isPC ? 62 : Math.round(H * 0.14);
-  const farStep = 110;
-  const farSpan = Math.ceil((W + farStep * 2) / farStep) * farStep;
-  const farOffset = ((Math.floor(-S.cam.x * 0.12) % farSpan) + farSpan) % farSpan;
-  for (let x = 0; x < farSpan; x += farStep) {
-    const bx = ((x + farOffset) % farSpan) - farStep;
-    rect(bx, H - farH, 84, farH, isClouds ? PAL.goldBot : PAL.bgMid);
+  // 별 (아주 느린 패럴랙스)
+  if (zone.stars) {
+    const top = VIEW.hudTop + 30;
+    const span = Math.max(80, H - top);
+    for (let i = 0; i < 26; i++) {
+      const y = ((i * 97 + Math.floor(rise * 0.04)) % span) + top;
+      rect((i * 73 + 19) % W, y, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1, i % 3 === 0 ? PAL.hanji : PAL.stoneLight);
+    }
   }
-  const midStep = 84;
-  const midSpan = Math.ceil((W + midStep * 2) / midStep) * midStep;
-  const midOffset = ((Math.floor(-S.cam.x * 0.28) % midSpan) + midSpan) % midSpan;
-  for (let x = 0; x < midSpan; x += midStep) {
-    const bx = ((x + midOffset) % midSpan) - midStep;
-    rect(bx, H - midH, 56, midH, isClouds ? PAL.flameMid : PAL.bgLight);
-  }
+  // 해·달 (화면 고정 원경)
+  const discTop = VIEW.hudTop + (isPC ? 54 : 96);
+  if (zone.moon) drawPixelDisc(Math.round(W * (zone.sun ? 0.24 : 0.74)), discTop, isPC ? 14 : 18, PAL.hanji, PAL.stoneLight);
+  if (zone.sun) drawPixelDisc(Math.round(W * 0.76), discTop + 6, isPC ? 15 : 20, PAL.redMid, PAL.redBright);
+
+  // 공중 파츠 레이어 (층 높이에 따라 무한 스폰 · 해시 배치라 프레임마다 결정적)
+  const t = S.tickCount;
+  zone.layers.forEach((L, li) => {
+    const sheetFor = (part) => (L.dim || (part !== BG_P.FIRE && part !== BG_P.LANTERN) ? 'bg_parts_dim' : 'bg_parts'); // 광원(도깨비불·초롱)만 원색
+    const scale = L.scale || 1;
+    const partH = 80 * scale, partW = 80 * scale;
+    const shift = rise * L.p;
+    const k0 = Math.floor((shift - partH) / L.cell);
+    const k1 = Math.ceil((shift + H + partH) / L.cell);
+    const totalW = L.parts.reduce((a, q) => a + q[1], 0);
+    const camShiftX = -S.cam.x * L.p * 0.5;
+    const wrapW = W + partW * 2;
+    for (let k = k0; k <= k1; k++) {
+      const seed = zoneIdx * 1000 + li * 100;
+      if (bgHash(k, seed + 1) > L.fill) continue;
+      let pick = bgHash(k, seed + 2) * totalW, part = L.parts[0][0];
+      for (const [pi, w] of L.parts) { if (pick < w) { part = pi; break; } pick -= w; }
+      const rx = bgHash(k, seed + 3);
+      let x;
+      let flip = rx < 0.5;
+      if (L.edge || part === BG_P.LANTERN) {
+        const left = bgHash(k, seed + 4) < 0.5;
+        x = left ? partW * 0.25 : W - partW * 0.25;
+        flip = part === BG_P.PINE ? !left : false; // 소나무 가지는 화면 안쪽을 향하게
+      } else {
+        x = rx * wrapW + camShiftX;
+        if (part === BG_P.CRANE) x += (t * (0.25 + rx * 0.35)) * (flip ? 1 : -1); // 학은 천천히 날아감
+        x = ((x % wrapW) + wrapW) % wrapW - partW;
+      }
+      let bottom = H - (k * L.cell - shift) + (part === BG_P.MOUNTAIN ? 0 : (bgHash(k, seed + 5) - 0.5) * 30);
+      if (part === BG_P.FIRE) bottom += Math.round(Math.sin(t * 0.05 + k) * 4);
+      drawSpriteFrame(sheetFor(part), part, Math.round(x), Math.round(bottom), { scale, flipX: flip, lit: false });
+    }
+  });
+
+  // 0층 바닥 (한옥 마을): 시작할 때만 발밑에 보이고 오를수록 아래로 사라짐
+  const groundDrop = rise * 0.6 + (isPC ? 170 : 110);
+  if (groundDrop < 330) drawSpriteFrame('bg_ground', 0, Math.round(W / 2), Math.round(H + groundDrop), { lit: false });
 }
 
 function drawDyingSpeechBubble(cx, cy) {

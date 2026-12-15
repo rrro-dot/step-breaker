@@ -81,6 +81,30 @@
       "frameW": 224,
       "frameH": 224,
       "res": 4
+    },
+    "bg_parts": {
+      "src": "./assets/sprites/bg_parts.png",
+      "cols": 6,
+      "rows": 1,
+      "frameW": 160,
+      "frameH": 160,
+      "res": 2
+    },
+    "bg_parts_dim": {
+      "src": "./assets/sprites/bg_parts_dim.png",
+      "cols": 6,
+      "rows": 1,
+      "frameW": 160,
+      "frameH": 160,
+      "res": 2
+    },
+    "bg_ground": {
+      "src": "./assets/sprites/bg_ground.png",
+      "cols": 1,
+      "rows": 1,
+      "frameW": 960,
+      "frameH": 632,
+      "res": 2
     }
   }
 }
