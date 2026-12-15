@@ -112,22 +112,21 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + S.builds.lightning * 2; }
 
-// 보스 순환(BOSS_INTERVAL마다 도깨비 대왕 → 산군 호랑이 → 이무기) 및 보스 진입 예고 상수
-// 이벤트 주기 (층) — 보스 150층마다 (상점은 보스 처치 시에만), 일반 상점·갈림길은 보스 사이 중간에 배치
-const BOSS_INTERVAL = 150;                    // 150F → 300F → 450F … (BOSS_CYCLE 순서대로)
+// 보스 순환(100층 주기: 100F 철갑 해태 → 200F 구미호 → 300F 불방망이 도깨비 대왕 → 400F 금두꺼비 요괴 → 순환)
+const BOSS_INTERVAL = 100;                    // 100F → 200F → 300F → 400F … (BOSS_CYCLE 순서대로 100층 단위 순환)
 const BOSS_APPROACH_STEPS = 5;                // 보스 층 5계단 전부터 특수 계단 + 카운트다운
 const BOSS_CUTIN_DUR = 0.6;                   // 보스 층 도달 시 WARNING!! + 보스 이름 컷인 지속 시간(초)
 // 일반(안전 지대) 상점 비활성: 상점은 보스 처치 보상으로만 열림 (boss.js isBossShop). 다시 켜려면 SHOP_FIRST를 숫자로
 const SHOP_FIRST = Infinity, SHOP_INTERVAL = 200;
-const FORK_OFFSET = 75, FORK_INTERVAL = 150;  // 75·225·375F … 갈림길 (보스 사이 중간)
+const FORK_OFFSET = 50, FORK_INTERVAL = 100;  // 50·150·250·350F … 갈림길 (100F 보스 사이 중간)
 
-const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
+const BOSS_CYCLE = ['haetae', 'gumiho', 'iron_giant', 'golden_toad'];
 function getBossTypeForFloor(floor) {
   const idx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1) % BOSS_CYCLE.length;
   return BOSS_CYCLE[idx];
 }
 
-// 보스 바퀴 수 (0 = 1바퀴 150·300·450F, 1 = 2바퀴 600·750·900F …)
+// 보스 바퀴 수 (0 = 1바퀴 100·200·300·400F, 1 = 2바퀴 500·600·700·800F …)
 function getBossLoopForFloor(floor) {
   const tierIdx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1);
   return Math.floor(tierIdx / BOSS_CYCLE.length);
@@ -207,6 +206,29 @@ const BOMB_LORD_CFG = {
   loop2DoubleThrowGap: 0.24,
 };
 
+// 400F 금두꺼비 요괴 (GOLDEN TOAD YOKAI): 탄성 배 스쿼시/스트레치 연타 + 황금 배 부풀리기 반동
+const GOLDEN_TOAD_CFG = {
+  baseHp: 32,
+  hpPerTier: 8,
+  maxTime: 12.0,
+  puffCooldownMin: 2.2,
+  puffCooldownMax: 2.8,
+  puffWarnDur: 0.44,
+  puffDur: 1.75,
+  stunDur: 0.25,
+  weakMult: 1.35,
+  altCritMult: 1.3,
+  weakBonusGold: 5,
+  counterBonusGold: 30,
+  // 2바퀴(800F+) 강화: 배 부풀리기 주기 단축 + 중간 반대편 굴리기 전환
+  loop2CooldownMin: 1.35,
+  loop2CooldownMax: 1.75,
+  loop2WarnDur: 0.34,
+  loop2FlipChance: 0.62,
+  loop2FlipAtRatio: 0.50,
+  loop2FlipWarnDur: 0.24,
+};
+
 // B-R-E-A-K 알파벳 수집 루프 상수 (일반 등반 구간 전용, 보스 경고·보스전 제외)
 const BREAK_CFG = {
   letters: ['B', 'R', 'E', 'A', 'K'],
@@ -263,6 +285,7 @@ export {
   FIXED_DT,
   FORK_INTERVAL,
   FORK_OFFSET,
+  GOLDEN_TOAD_CFG,
   HAPTIC_CFG,
   IRON_GIANT_CFG,
   LIGHTNING_CFG,
