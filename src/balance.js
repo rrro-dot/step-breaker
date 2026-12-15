@@ -81,7 +81,7 @@ function pickPatternChunk(floor) {
 // =====================================================================
 // 5. BALANCE & ROGUELIKE SKILLS
 // =====================================================================
-const balance = { D0: 11.0, base: 1.0045, R0: 4.2, Rmax: 9.0 };
+const balance = { D0: 18.0, base: 1.0026, R0: 4.2, Rmax: 9.0 };
 
 const SKILL_POOL = [
   { id: 'lightning', icon: '⚡', name: '번개 돌진', desc: (lv) => `게이지 100% 수동 발동 거리 ${4 + (lv + 1) * 2}칸 + 충전 가속 + 보스전 낙뢰` },
@@ -106,7 +106,7 @@ function getGoldMult() {
 }
 function getWarpSteps() { return 4 + S.builds.lightning * 2; }
 
-// 보스 순환(BOSS_INTERVAL마다 철갑 거인 → 슬라임 킹 → 폭탄 군주) 및 보스 진입 예고 상수
+// 보스 순환(BOSS_INTERVAL마다 도깨비 대왕 → 산군 호랑이 → 이무기) 및 보스 진입 예고 상수
 // 이벤트 주기 (층) — 보스 150층마다 (상점은 보스 처치 시에만), 일반 상점·갈림길은 보스 사이 중간에 배치
 const BOSS_INTERVAL = 150;                    // 150F → 300F → 450F … (BOSS_CYCLE 순서대로)
 const BOSS_APPROACH_STEPS = 5;                // 보스 층 5계단 전부터 특수 계단 + 카운트다운
@@ -119,6 +119,12 @@ const BOSS_CYCLE = ['iron_giant', 'slime_king', 'bomb_lord'];
 function getBossTypeForFloor(floor) {
   const idx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1) % BOSS_CYCLE.length;
   return BOSS_CYCLE[idx];
+}
+
+// 보스 바퀴 수 (0 = 1바퀴 150·300·450F, 1 = 2바퀴 600·750·900F …)
+function getBossLoopForFloor(floor) {
+  const tierIdx = Math.max(0, Math.floor(floor / BOSS_INTERVAL) - 1);
+  return Math.floor(tierIdx / BOSS_CYCLE.length);
 }
 
 function isBossApproachFloor(idx) {
@@ -135,6 +141,26 @@ const IRON_GIANT_CFG = {
   stunDur: 0.25,
   weakMult: 1.2,
   altCritMult: 1.3,
+  // 2바퀴(600F+) 강화: 불방망이 전환 간격 단축 + 주기적 빠른 방향 전환
+  loop2CooldownMin: 1.35,
+  loop2CooldownMax: 1.75,
+  loop2WarnDur: 0.34,
+  loop2FlipChance: 0.60,
+  loop2FlipAtRatio: 0.52,
+  loop2FlipWarnDur: 0.24,
+};
+
+const SANGUN_CFG = {
+  telegraphDur: 0.85,
+  pauseDur: 0.45,
+  groggyDur: 3.2,
+  // 2바퀴(750F+) 강화: 패링 타이밍 템포 변주 (빠른 연타 / 엇박 1회 혼합)
+  loop2NormalPause: 0.42,
+  loop2NormalTelegraph: 0.78,
+  loop2FastPause: 0.22,
+  loop2FastTelegraph: 0.62,
+  loop2DelayPause: 0.72,
+  loop2DelayTelegraph: 0.96,
 };
 
 const BOMB_LORD_CFG = {
@@ -168,6 +194,11 @@ const BOMB_LORD_CFG = {
   throwIntervalNormal: 0.88,
   throwIntervalEnrage: 0.70,
   throwIntervalAfterDouble: 0.84,
+  // 2바퀴(900F+) 강화: 개전 즉시 분노 + 낙하 속도·투척 빈도 상승
+  loop2SpeedMult: 1.38,
+  loop2ThrowInterval: 0.58,
+  loop2ThrowIntervalAfterDouble: 0.70,
+  loop2DoubleThrowGap: 0.24,
 };
 
 // B-R-E-A-K 알파벳 수집 루프 상수 (일반 등반 구간 전용, 보스 경고·보스전 제외)
@@ -227,6 +258,7 @@ export {
   LIGHTNING_CFG,
   NORMAL_STAIR_HIT,
   PATTERN_CHUNK_CFG,
+  SANGUN_CFG,
   SHIELD_SAVE_CFG,
   SHOP_FIRST,
   SHOP_INTERVAL,
@@ -235,6 +267,7 @@ export {
   STEP_Y,
   VIEWPORT_CFG,
   balance,
+  getBossLoopForFloor,
   getBossTypeForFloor,
   getDrainPerSec,
   getGoldMult,

@@ -131,6 +131,55 @@ const PixelFX = {
   armorShatter(x, y, dir) {
     this.shieldBreakDebris(x, y, dir);
   },
+  // 산군 호랑이 패링 성공: 금빛(goldBright)·청광(blueBright) 반격 섬광 + 이중 충격 링
+  parryFlash(x, y, dir) {
+    const d = dir >= 0 ? 1 : -1;
+    this.impacts.push({ x, y, life: 8, maxLife: 8 });
+    this.ring(x, y, 42, [PAL.goldBright, PAL.blueBright]);
+    this.ring(x, y, 26, [PAL.flash, PAL.goldMid]);
+    this.crescentSlash(x + d * 8, y, d, true);
+    const cols = [PAL.flash, PAL.goldBright, PAL.blueBright, PAL.blueMid, PAL.goldMid];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * Math.PI * 2) / 12 + (Math.random() - 0.5) * 0.3;
+      const spd = 2.8 + Math.random() * 2.6;
+      const maxLife = 10 + Math.floor(Math.random() * 5);
+      this.sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd + d * 0.9,
+        vy: Math.sin(ang) * spd,
+        dx: Math.cos(ang),
+        dy: Math.sin(ang),
+        len: i % 2 === 0 ? 8 : 5,
+        life: maxLife,
+        maxLife,
+        colors: cols,
+      });
+    }
+    this.burst(x, y, 10, [PAL.goldBright, PAL.blueBright, PAL.flash], -1.8);
+  },
+  // 도깨비 대왕 불방망이 전개/격파 화염 불꽃 파편
+  fireClubBurst(x, y, dir) {
+    const d = dir >= 0 ? 1 : -1;
+    const cols = [PAL.goldBright, PAL.redBright, PAL.redMid, PAL.goldMid, PAL.woodMid];
+    this.ring(x, y, 34, [PAL.goldBright, PAL.redBright]);
+    for (let i = 0; i < 10; i++) {
+      const ang = (i * Math.PI * 2) / 10 + (Math.random() - 0.5) * 0.4;
+      const spd = 2.2 + Math.random() * 2.6;
+      const maxLife = 9 + Math.floor(Math.random() * 5);
+      this.sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd + d * 0.7,
+        vy: Math.sin(ang) * spd - 0.8,
+        dx: Math.cos(ang),
+        dy: Math.sin(ang),
+        len: 6,
+        life: maxLife,
+        maxLife,
+        colors: cols,
+      });
+    }
+    this.burst(x, y, 10, cols, -1.6);
+  },
   lightningStrike(x, y, topY = y - 280) {
     const segCount = 8;
     const offsets = [];
