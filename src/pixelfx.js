@@ -466,7 +466,7 @@ const PixelFX = {
       rect(ox + p.x, oy + p.y, p.size, p.size, p.colors[idx]);
     });
     this.texts.forEach((t) => {
-      ctx.font = t.big ? "900 15px 'Galmuri11', monospace" : "bold 12px 'Galmuri11', monospace";
+      ctx.font = t.big ? "15px 'SBEmoji12', 'DazelDS15', monospace" : "12px 'SBEmoji12', 'DazelDS15', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.void;
       ctx.fillText(t.str, Math.round(ox + t.x) + 1, Math.round(oy + t.y) + 1);
@@ -897,7 +897,7 @@ function drawDyingSpeechBubble(cx, cy) {
   rect(cx - 3, by + 18, 6, 4, PAL.void);
   rect(cx - 2, by + 18, 4, 3, PAL.white);
   rect(cx - 1, by + 21, 2, 3, PAL.void);
-  ctx.font = "900 12px 'Galmuri11', monospace";
+  ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.trapMid;
   ctx.fillText('?!', cx + 1, by + 14);
@@ -1255,14 +1255,14 @@ function drawEnemyBadge(e, rx, sy, topOff) {
   if (e.kind === 'crate' || e.kind === 'slime') return;
   if (e.hp >= 2) {
     rect(rx - 14, sy - topOff - 19, 28, 12, PAL.void); rect(rx - 13, sy - topOff - 18, 26, 10, PAL.steelMid);
-    ctx.font = "bold 9px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
     ctx.fillText('🛡️2', rx, sy - topOff - 10);
   } else if (e.meltedByFever) {
     rect(rx - 18, sy - topOff - 17, 36, 11, PAL.void); rect(rx - 17, sy - topOff - 16, 34, 9, PAL.flameMid);
-    ctx.font = "bold 8px 'Galmuri7', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
     ctx.fillText('🔥1HIT', rx, sy - topOff - 9);
   } else {
-    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.trapMid;
     ctx.fillText('♥', rx, sy - topOff - 5);
   }
 }
@@ -1346,13 +1346,13 @@ function drawStair(s, ox, oy, isNext, isTele) {
       rect(lx - hw - 2, sy - 2, sw + 4, sh + 4, PAL.ink);
       rect(lx - hw, sy, sw, sh, PAL.greenBright);
       rect(lx - hw, sy + 5, sw, sh - 5, PAL.greenMid);
-      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.greenBright; ctx.fillText('💚 안전', lx, sy - 6); }
+      if (isNext) { ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.greenBright; ctx.fillText('💚 안전', lx, sy - 6); }
     }
     if (!s.chosen || s.chosen === 'risk') {
       rect(rx - hw - 2, sy - 2, sw + 4, sh + 4, PAL.ink);
       rect(rx - hw, sy, sw, sh, PAL.goldBright);
       rect(rx - hw, sy + 5, sw, sh - 5, PAL.goldMid);
-      if (isNext) { ctx.font = "bold 10px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText('💰 위험', rx, sy - 6); }
+      if (isNext) { ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText('💰 위험', rx, sy - 6); }
     }
     return;
   }
@@ -1403,7 +1403,7 @@ function drawStair(s, ox, oy, isNext, isTele) {
     if (s.index === S.targetFlagFloor) {
       rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
       rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
-      ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+      ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
       ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
     }
     if (isNext) {
@@ -1411,9 +1411,9 @@ function drawStair(s, ox, oy, isNext, isTele) {
       const ay = sy - 8;
       if (S.showNextArrowHighlight) {
         rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-        ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
+        ctx.font = "14px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
       } else {
-        ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
+        ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
       }
     }
     return;
@@ -1448,7 +1448,7 @@ function drawStair(s, ox, oy, isNext, isTele) {
   if (s.index === S.targetFlagFloor) {
     rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
     rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
-    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
     ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
   }
   if (isNext) {
@@ -1456,9 +1456,9 @@ function drawStair(s, ox, oy, isNext, isTele) {
     const ay = (s.enemy && s.enemy.hp > 0) ? sy - 46 : sy - 8;
     if (S.showNextArrowHighlight) {
       rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
+      ctx.font = "14px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
     } else {
-      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
+      ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.blueBright; ctx.fillText(arrow, sx, ay);
     }
   }
 }
@@ -1469,9 +1469,9 @@ function drawBannerAndBorder() {
     const by = VIEW.hudTop + (VIEW.isPC ? 74 : 134);
     rect(10, by, W - 20, bh + 4, PAL.void);
     rect(12, by + 2, W - 24, bh, S.banner.bg);
-    ctx.font = "bold 12px 'Galmuri11', sans-serif"; ctx.textAlign = 'center'; ctx.fillStyle = S.banner.fg;
+    ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = S.banner.fg;
     ctx.fillText(S.banner.text, W / 2, by + 20);
-    if (S.banner.sub) { ctx.font = "bold 11px 'Galmuri11', sans-serif"; ctx.fillText(S.banner.sub, W / 2, by + 37); }
+    if (S.banner.sub) { ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace"; ctx.fillText(S.banner.sub, W / 2, by + 37); }
   }
   if (S.borderFlash.timer > 0) {
     const t = 6;

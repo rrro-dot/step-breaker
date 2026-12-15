@@ -205,10 +205,11 @@ function resizeLogicalCanvas(vw, vh, hudTopCss = 0, safeBottomCss = 0, mode = 'm
   return { mode: VIEW.mode, isPC, w: W, h: H, hudTop: nextHudTop, safeBottom: nextSafeBottom, intScale, cssW, cssH };
 }
 
-// 캔버스 픽셀 폰트 미리 불러오기 (갈무리 · SIL OFL 1.1). 실패해도 monospace/sans-serif로 표시됨
+// 캔버스 폰트 미리 불러오기 (SIL OFL 1.1): 주 폰트 다젤DS15 + 이모지 전용 SBEmoji12(Mona12 이모지 서브셋)
+// 실패해도 monospace로 표시됨. 다젤은 15px 그리드 단일 굵기라 캔버스에서는 bold 지정을 쓰지 않음 (가짜 굵게 번짐 방지)
 try {
   if (document.fonts && document.fonts.load) {
-    ['12px Galmuri11', 'bold 12px Galmuri11', '8px Galmuri7'].forEach((f) => document.fonts.load(f).catch(() => {}));
+    ["15px 'DazelDS15'", "12px 'SBEmoji12'"].forEach((f) => document.fonts.load(f, '가A1⚡🔥').catch(() => {}));
   }
 } catch (e) {}
 

@@ -1521,7 +1521,7 @@ function drawFeverBanner() {
   rect(bx, by, bw, bh, pulse ? PAL.redBright : PAL.redMid);
   rect(bx + 2, by + 2, bw - 4, 2, pulse ? PAL.flash : PAL.goldBright);
   rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
-  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
+  ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.ink;
   ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
@@ -1597,7 +1597,7 @@ function drawShieldHUD() {
     const bx = breaking ? 34 : 12;
     rect(bx, baseY, 64, 14, PAL.void);
     rect(bx + 1, baseY + 1, 62, 12, breaking ? (blink ? PAL.trapMid : PAL.flameMid) : PAL.bgDark);
-    ctx.font = "bold 9px 'Galmuri7', monospace";
+    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'left';
     ctx.fillStyle = breaking ? PAL.white : PAL.stairMid;
     ctx.fillText(breaking ? '🛡️0 소진!' : '🛡️0 소진', bx + 5, baseY + 10);
@@ -1780,7 +1780,7 @@ function drawBossCarpetStair(s, ox, oy, isNext) {
   if (s.index === S.targetFlagFloor) {
     rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
     rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
-    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
     ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
   }
   if (isNext) {
@@ -1788,9 +1788,9 @@ function drawBossCarpetStair(s, ox, oy, isNext) {
     const ay = sy - 8;
     if (S.showNextArrowHighlight) {
       rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
+      ctx.font = "14px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
     } else {
-      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText(arrow, sx, ay);
+      ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText(arrow, sx, ay);
     }
   }
 }
@@ -1808,7 +1808,7 @@ function drawBossCountdownBanner() {
   rect(bx, by, bw, bh, blink ? PAL.trapMid : PAL.trapBot);
   rect(bx + 2, by + 2, bw - 4, 2, blink ? PAL.white : PAL.goldHi);
   rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
-  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
+  ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
   ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
@@ -1829,7 +1829,7 @@ function drawBreakLetterItem(s, ox, oy) {
   rect(bx - 7, by - 7, 3, 14, PAL.goldHi);
   rect(bx - 6, by - 6, 2, 2, gleam ? PAL.white : PAL.goldHi);
   rect(bx + 5, by + 5, 2, 2, gleam ? PAL.goldHi : PAL.white);
-  ctx.font = "900 11px 'Galmuri11', monospace";
+  ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
   ctx.fillText(s.breakLetter, bx + 1, by + 4);
@@ -1853,14 +1853,14 @@ function drawBreakHUD() {
       rect(sx, baseY, slotW, slotH, flashAll ? PAL.goldHi : PAL.goldMid);
       rect(sx, baseY, slotW, 2, PAL.white);
       rect(sx, baseY, 2, 2, PAL.white);
-      ctx.font = VIEW.isPC ? "900 9px 'Galmuri7', monospace" : "900 10px 'Galmuri11', monospace";
+      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.void;
       ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
     } else {
       rect(sx, baseY, slotW, slotH, PAL.bgMid);
       rect(sx, baseY, slotW, 2, PAL.bgLight);
-      ctx.font = VIEW.isPC ? "bold 9px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
+      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.stairMid;
       ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
@@ -1876,7 +1876,7 @@ function drawPCKeyGuide() {
   rect(8, y, 108, 14, PAL.void);
   rect(9, y + 1, 106, 12, PAL.bgDark);
   rect(10, y + 2, 104, 1, PAL.bgLight);
-  ctx.font = "bold 8px 'Galmuri7', monospace";
+  ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'left';
   ctx.fillStyle = PAL.stoneLight;
   ctx.fillText('◀/▶ · A/D  STEP', 14, y + 10);
@@ -1897,7 +1897,7 @@ function drawPCKeyGuide() {
     rect(bx + 1, y + 1, fw, 12, PAL.bgMid);
     rect(bx + 1, y + 1, fw, 2, PAL.cyanMid);
   }
-  ctx.font = "bold 8px 'Galmuri7', monospace";
+  ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = ready ? PAL.void : PAL.hanji;
   ctx.fillText(ready ? '⚡ READY [SPACE/SHIFT]' : `⚡ ${pct}% [SPACE/SHIFT]`, bx + bw / 2, y + 10);
@@ -2012,14 +2012,14 @@ function render() {
   rect(12, tBarY, W - 24, tBarH, PAL.bgDark);
   rect(12, tBarY, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), tBarH, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
   if (S.feverTimer > 0) {
-    ctx.font = isPC ? "bold 8px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
+    ctx.font = isPC ? "10px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
     ctx.fillText('🔥 TIME FREEZE', W / 2, tBarY + (isPC ? 8 : 11));
   }
   rect(12, fBarY, W - 24, fBarH, PAL.bgDark);
   rect(12, fBarY, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), fBarH, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
 
-  ctx.font = isPC ? "bold 11px 'Galmuri11', monospace" : "bold 13px 'Galmuri11', monospace";
+  ctx.font = isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
   ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
   ctx.fillText(`${S.floor}F`, 12, textY);
   ctx.fillStyle = PAL.flameMid; ctx.fillText(`🥊${S.kickKOs}`, isPC ? 74 : 66, textY);

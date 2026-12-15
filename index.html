@@ -4,18 +4,33 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>스텝 브레이커 (STEP BREAKER) v9.1</title>
-  <!-- 폰트 (모두 SIL OFL 1.1 · 상업용 무료): 본문/UI = 수트(SUIT), 타이틀·HUD 포인트 = 갈무리11(Galmuri11) -->
+  <!-- 폰트 (모두 SIL OFL 1.1 · 상업용 무료, assets/fonts에 자체 호스팅 + 라이선스 동봉)
+       주 폰트 = 다젤DS15 (진윤) · 이모지 = SBEmoji12 (Mona12 이모지 서브셋, Monad ABXY) · 대체 = 수트(SUIT) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@sun-typeface/suit@2/fonts/static/woff2/SUIT.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2/dist/galmuri.css" />
   <style>
+    @font-face {
+      font-family: 'DazelDS15';
+      src: url('./assets/fonts/dazelDS15.woff2') format('woff2');
+      font-weight: 400; font-style: normal; font-display: swap;
+    }
+    @font-face {
+      font-family: 'SBEmoji12';
+      src: url('./assets/fonts/SBEmoji12.woff2') format('woff2');
+      font-weight: 400; font-style: normal; font-display: swap;
+      /* 이모지·기호만 이 폰트로 (글자는 다젤) */
+      unicode-range: U+00A9, U+00AE, U+203C, U+2049, U+2122, U+2139, U+231A-231B, U+2328, U+23CF, U+23E9-23FA, U+24C2,
+        U+25AA-25AB, U+25B6, U+25C0, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B07, U+2B1B-2B1C, U+2B50, U+2B55,
+        U+3030, U+303D, U+3297, U+3299, U+FE0F, U+200D, U+1F000-1FAFF;
+    }
     button { font-family: inherit; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
     html, body {
       margin: 0; padding: 0; background: #0B0B14; color: #DDD7C5;
-      font-family: 'SUIT', sans-serif;
+      font-family: 'SBEmoji12', 'DazelDS15', 'SUIT', sans-serif;
+      font-synthesis: none; /* 단일 굵기 픽셀 폰트의 가짜 굵게·기울임 방지 */
       width: 100dvw; height: 100dvh; overflow: hidden;
     }
-    .mono, .pixel-font { font-family: 'Galmuri11', sans-serif; }
+    .mono, .pixel-font { font-family: 'SBEmoji12', 'DazelDS15', monospace; }
     .safe-area-probe {
       position: fixed; top: 0; left: 0; width: 0; height: 0; pointer-events: none; visibility: hidden;
       padding-top: env(safe-area-inset-top, 0px);
@@ -39,7 +54,7 @@
     }
     .brand { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .brand-dot { width: 10px; height: 10px; background: #F0643C; border: 2px solid #FFFBF0; display: inline-block; flex-shrink: 0; }
-    .brand h1 { margin: 0; font-family: 'Galmuri11', sans-serif; font-size: 13px; font-weight: 900; letter-spacing: -0.3px; white-space: nowrap; }
+    .brand h1 { margin: 0; font-family: 'SBEmoji12', 'DazelDS15', sans-serif; font-size: 13px; font-weight: 900; letter-spacing: -0.3px; white-space: nowrap; }
     .brand-sub { font-size: 10px; color: #8FE3BE; margin-left: 5px; font-weight: 800; }
     .btn-dev-toggle {
       flex-shrink: 0; width: 28px; height: 24px; padding: 0;
@@ -59,7 +74,7 @@
     .util-btn:hover { border-color: #F2B632; color: #FFFBF0; }
     .util-btn.active { background: #1C346E; border-color: #F2B632; color: #F2B632; }
     .util-btn-vib {
-      font-family: 'Galmuri11', monospace; font-size: 11px; padding: 5px 8px;
+      font-family: 'SBEmoji12', 'DazelDS15', monospace; font-size: 11px; padding: 5px 8px;
       background: #181E38; border: 2px solid #3A4158; color: #6A7388; border-radius: 4px;
     }
     .util-btn-vib:hover { border-color: #F2B632; color: #FFFBF0; }
@@ -95,7 +110,7 @@
     }
     .overlay.hidden { display: none !important; pointer-events: none !important; }
     .tag-line { font-size: 10px; color: #9AD4F5; letter-spacing: 1.5px; font-weight: 800; margin-bottom: 2px; }
-    .title-big { margin: 0 0 6px; font-family: 'Galmuri11', sans-serif; font-size: 22px; font-weight: 900; color: #F2B632; }
+    .title-big { margin: 0 0 6px; font-family: 'SBEmoji12', 'DazelDS15', sans-serif; font-size: 22px; font-weight: 900; color: #F2B632; }
     .kick-tip-pill {
       width: 100%; background: #3E2216; border: 2px solid #F0643C; border-radius: 8px;
       padding: 7px 8px; margin-bottom: 10px; font-size: 11px; font-weight: 800; color: #FFF282; line-height: 1.38;
