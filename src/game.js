@@ -38,7 +38,7 @@ import {
 } from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
-import { PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
+import { LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
 
 // ---------------------------------------------------------------------
@@ -606,6 +606,7 @@ function triggerManualLightningDash() {
   S.showNextArrowHighlight = false;
   S.state = 'AUTO_MOVE';
   requestInterpSnap(); // 번개 돌진 시작
+  LightningDashFX.startDash(S.player.x, S.player.y, S.player.dir); // pixelfx thunderclap act
   S.autoMove.remaining = getWarpSteps();
   S.autoMove.timer = 0.02; S.autoMove.stepIdx = 0;
   S.hitStopTimer = LIGHTNING_CFG.startHitStop;
@@ -647,6 +648,7 @@ function grantEnemyKORewards(kind, x, y, dx, wasHeavy) {
   addLightningCharge(wasHeavy ? LIGHTNING_CFG.chargePerHeavyKill : LIGHTNING_CFG.chargePerKill);
 
   PixelFX.flyEnemy(x, y, dx, kind);
+  if (S.state === 'AUTO_MOVE') LightningDashFX.strike(x, y); // 대시 관통 낙뢰
   PixelFX.burst(x, y - 14, 14, [PAL.white, PAL.goldHi, PAL.flameMid], -2.2);
   PixelFX.text(x, y - 36, wasHeavy ? `⏳ +${tBonus}% TIME!` : `+${gGain}G`, wasHeavy ? PAL.cyanMid : PAL.goldHi, wasHeavy);
 }
@@ -1378,6 +1380,7 @@ function updateFixed(dt) {
         PixelFX.ring(S.player.x, S.player.y - 8, 44, [PAL.goldHi, PAL.cyanMid]);
         PixelFX.burst(S.player.x, S.player.y - 6, 16, [PAL.white, PAL.cyanMid, PAL.goldHi], -1.8);
         PixelFX.text(S.player.x, S.player.y - 46, '⚡ DASH END', PAL.goldHi, true);
+        LightningDashFX.strike(S.player.x, S.player.y); // 착지 낙뢰
         showBanner('⚡ DASH END!', '다음 방향 화살표 확인 (0.25s 착지 보호)', PAL.cyanMid, PAL.void, 0.75);
 
         if (S.floor >= S.nextBossFloor) {
@@ -1960,6 +1963,7 @@ function render() {
   drawLightningBolt(ox, oy);
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
+  LightningDashFX.draw(ox, oy);
 
   // HUD (PC 480×360 컴팩트 42px 바 / 모바일 360×H Safe Area + 60px 바)
   const ht = VIEW.hudTop;
@@ -2239,6 +2243,7 @@ function requestInterpSnap() { interp.snap = true; }
 function forEachInterpObject(fn) {
   for (const b of boss.bombs) fn(b);
   for (const pr of PixelFX.projectiles) fn(pr);
+  for (const o of LightningDashFX.interpObjects()) fn(o);
 }
 
 function captureInterpPrev() {

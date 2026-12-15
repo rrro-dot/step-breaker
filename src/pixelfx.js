@@ -2,6 +2,9 @@
 import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
 import { bakeProceduralSprite, drawLitSprite } from './lighting.js';
 import { S, drawSpriteFrame } from './game.js';
+import { createFrame, clearFrame, createFx, createAct, composite } from './vendor/pixelfx/core/index.js';
+import * as thunderclapFx from './vendor/pixelfx/fx/lightning/thunderclap.js';
+import * as lightningStrikeFx from './vendor/pixelfx/fx/lightning/lightning-strike.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -17,6 +20,7 @@ const PixelFX = {
   projectiles: [],
 
   clear() {
+    LightningDashFX.clear();
     this.particles.length = 0;
     this.rings.length = 0;
     this.smears.length = 0;
@@ -229,6 +233,7 @@ const PixelFX = {
     this.burst(x, y + 6, 8, [PAL.steelMid, PAL.woodDark, PAL.bgMid], -0.8);
   },
   update() {
+    LightningDashFX.update();
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx; p.y += p.vy; p.vy += (p.grav !== undefined ? p.grav : 0.18); p.life--;
@@ -476,6 +481,155 @@ const PixelFX = {
       ctx.fillText(t.str, Math.round(ox + t.x), Math.round(oy + t.y));
     });
   },
+};
+
+
+// =====================================================================
+// 13-B. LIGHTNING DASH FX — pixelfx(MIT, src/vendor/pixelfx) 번개 이펙트 래퍼
+//   · 번개 대시 본체: fx/lightning/thunderclap + createAct → act 타이밍(준비·공격·정지)에 도사 모션·히트스톱을 맞춤
+//   · 착지/관통 낙뢰: fx/lightning/lightning-strike + createFx (충전 구간을 건너뛰고 바로 내리꽂힘)
+//   pixelfx는 자체 RGB·반투명·발광을 그리므로, 캔버스에 올리기 전에 매 프레임
+//   ① 알파 이진화(임계 PFX_ALPHA_CUT) ② 32색 PAL 최근접 스냅을 거친 뒤 drawImage 한다 (반투명 합성·색 문자열 미사용).
+//   좌표는 논리 px = 이펙트 px 1:1, 기준점(발끝)은 월드 좌표 anchor {x,y}로 두고 forEachInterpObject()에 등록해 보간·스냅.
+// =====================================================================
+const PFX_ALPHA_CUT = 140;
+const PFX_STEP = 1 / 60;
+const PFX_MAX_STRIKES = 3;
+// pixelfx 램프를 처음부터 32색 PAL 값으로 넘김 (어두움 → 밝음)
+const PFX_VOLT = () => [PAL.ink, PAL.night, PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.flash, PAL.flash];
+const PFX_SPARKS = () => [PAL.flash, PAL.goldBright, PAL.blueBright, PAL.blueLight];
+
+const pfxPalCache = new Map();
+let pfxPalRgb = null;
+function pfxNearestPal(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let v = pfxPalCache.get(key);
+  if (v !== undefined) return v;
+  if (!pfxPalRgb) {
+    const seen = new Set();
+    pfxPalRgb = [];
+    for (const hexStr of Object.values(PAL)) {
+      if (typeof hexStr !== 'string' || hexStr[0] !== '#' || seen.has(hexStr)) continue;
+      seen.add(hexStr);
+      const n = parseInt(hexStr.slice(1, 7), 16);
+      pfxPalRgb.push([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+    }
+  }
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < pfxPalRgb.length; i++) {
+    const c = pfxPalRgb[i], d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  const c = pfxPalRgb[best];
+  v = (c[0] << 16) | (c[1] << 8) | c[2];
+  pfxPalCache.set(key, v);
+  return v;
+}
+
+/** pixelfx 프레임 하나를 담는 레이어: 합성 → 알파 이진화 → PAL 스냅 → 오프스크린 캔버스 */
+function makePfxLayer(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const g = canvas.getContext('2d');
+  return { w, h, frame: createFrame(w, h), canvas, g, img: g.createImageData(w, h) };
+}
+function blitPfxLayer(L, sx, sy, flip) {
+  const d = L.img.data;
+  composite(L.frame, d, null);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < PFX_ALPHA_CUT) { d[i + 3] = 0; continue; }
+    const v = pfxNearestPal(d[i], d[i + 1], d[i + 2]);
+    d[i] = (v >> 16) & 255; d[i + 1] = (v >> 8) & 255; d[i + 2] = v & 255; d[i + 3] = 255;
+  }
+  L.g.putImageData(L.img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  if (flip) {
+    ctx.save();
+    ctx.translate(Math.round(sx) + L.w, Math.round(sy));
+    ctx.scale(-1, 1);
+    ctx.drawImage(L.canvas, 0, 0);
+    ctx.restore();
+  } else {
+    ctx.drawImage(L.canvas, Math.round(sx), Math.round(sy));
+  }
+}
+
+const LightningDashFX = {
+  dash: null,      // { act, layer, anchor, dir, following }
+  strikes: [],     // { fx, layer, anchor, age, stopAt }
+  /** 번개 대시 발동: thunderclap act를 준비 동작 중간(WIDE 포즈)부터 시작해 발동 직후 곧바로 벼락이 터지게 함 */
+  startDash(x, y, dir) {
+    const [w, h] = thunderclapFx.meta.size, [ox, oy] = thunderclapFx.meta.origin;
+    const act = createAct(thunderclapFx, {
+      x: ox, y: oy, flip: dir === -1, seed: (S.tickCount & 1023) + 1,
+      reach: 72, palette: PFX_VOLT(), sparks: PFX_SPARKS(),
+    });
+    act.onHit = (hit) => {
+      // act의 '정지(freeze)'와 '흔들림'을 게임 히트스톱·카메라 셰이크에 맞춤
+      if (hit.stop) S.hitStopTimer = Math.max(S.hitStopTimer, hit.stop);
+      if (hit.shake) S.cam.shake = Math.max(S.cam.shake, (hit.amp || 2) * 3);
+    };
+    act.update(Math.max(0, -thunderclapFx.act.poses[0][0] - 0.18)); // -0.46 → -0.18 (WIDE)
+    const anchor = { x, y, prevX: x, prevY: y };
+    this.dash = { act, layer: this.dash?.layer || makePfxLayer(w, h), anchor, dir, ox, oy, following: true };
+  },
+  /** 착지·관통 낙뢰: 충전 시그질·암전 구간(0~0.76s)을 건너뛰고 첫 낙뢰 직후부터 재생 */
+  strike(x, y) {
+    if (this.strikes.length >= PFX_MAX_STRIKES) this.strikes.shift();
+    const [w, h] = lightningStrikeFx.meta.size, [ox, oy] = lightningStrikeFx.meta.origin;
+    const fx = createFx(lightningStrikeFx, { x: ox, y: oy, seed: (S.tickCount * 7 + this.strikes.length) & 1023, palette: PFX_VOLT(), sparks: PFX_SPARKS() });
+    fx.update(0.78);
+    this.strikes.push({ fx, layer: makePfxLayer(w, h), anchor: { x, y, prevX: x, prevY: y }, ox, oy, age: 0 });
+  },
+  /** 고정 60Hz 로직 틱에서 호출 (PixelFX.update) */
+  update() {
+    const D = this.dash;
+    if (D) {
+      if (D.following && S.state === 'AUTO_MOVE') { D.anchor.x = S.player.x; D.anchor.y = S.player.y; D.dir = S.player.dir; }
+      else D.following = false;
+      D.act.update(PFX_STEP);
+      if (D.act.done()) this.dash = null;
+    }
+    for (let i = this.strikes.length - 1; i >= 0; i--) {
+      const k = this.strikes[i];
+      k.age += PFX_STEP;
+      k.fx.update(PFX_STEP);
+      if (k.age > 0.75) k.fx.stop();
+      if (k.fx.done()) this.strikes.splice(i, 1);
+    }
+  },
+  /** 대시 중 도사 모션: act 포즈 구간에 맞춘 시트 프레임 (없으면 null → 기본 모션) */
+  heroPose() {
+    const D = this.dash;
+    if (!D || !D.following) return null;
+    const t = D.act.t;
+    if (t < 0.08) return { sheet: 'hero_punch', frame: 0 };          // 준비 (WIDE)
+    if (t < 0.12) return { sheet: 'hero_punch', frame: 1 };          // 손뼉 직전
+    if (D.act.frozen || t < 0.55) return { sheet: 'hero_kick', frame: 2 }; // 공격·정지 (CLAP)
+    return { sheet: 'hero_jump', frame: 1 };                          // 연쇄 이동
+  },
+  interpObjects() {
+    const out = [];
+    if (this.dash) out.push(this.dash.anchor);
+    for (const k of this.strikes) out.push(k.anchor);
+    return out;
+  },
+  /** 계단·주인공 위(앞)에 그림. ox/oy = 렌더 카메라 오프셋(보간 적용된 값) */
+  draw(ox, oy) {
+    for (const k of this.strikes) {
+      clearFrame(k.layer.frame);
+      k.fx.draw(k.layer.frame);
+      blitPfxLayer(k.layer, ox + k.anchor.x - k.ox, oy + k.anchor.y - k.oy, false);
+    }
+    const D = this.dash;
+    if (D) {
+      clearFrame(D.layer.frame);
+      D.act.draw(D.layer.frame, { body: false, target: false });
+      // 좌우 반전은 act가 프레임 안에서 원점 기준으로 처리 → 원점(발끝)만 anchor에 맞춤
+      blitPfxLayer(D.layer, ox + D.anchor.x - D.ox, oy + D.anchor.y - D.oy, false);
+    }
+  },
+  clear() { this.dash = null; this.strikes.length = 0; },
 };
 
 // =====================================================================
@@ -822,6 +976,8 @@ const HERO_IDLE_TICKS = 9;                      // 프레임당 9틱 (60Hz 기�
 
 function heroMotionFrame() {
   const pl = S.player;
+  const dashPose = S.state === 'AUTO_MOVE' ? LightningDashFX.heroPose() : null;
+  if (dashPose) return dashPose;
   if (pl.hitFlash > 0) return { sheet: 'hero_hit', frame: (S.tickCount >> 2) & 1 };
   const st = pl.animState;
   if (st === 'JUMP' || st === 'PUNCH' || st === 'KICK') {
@@ -1222,4 +1378,4 @@ function drawBannerAndBorder() {
   }
 }
 
-export { PixelFX, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
+export { LightningDashFX, PixelFX, drawBackground, drawBannerAndBorder, drawEnemy, drawRaymanHero, drawStair };
