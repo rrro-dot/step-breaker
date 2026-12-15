@@ -27,13 +27,19 @@ const PAL = {
 };
 
 // =====================================================================
-// 2. CANVAS (360×640 단일 격자)
+// 2. CANVAS — 논리 좌표 360×640, 실제 캔버스 720×1280 (RES 2배)
+// 게임 로직·procedural 도형은 모두 논리 좌표(360×640)로 그리고, 기본 변환으로 2배 확대.
+// 고해상도 스프라이트(시트 res > 1)는 1:1 디바이스 픽셀로 찍혀 디테일이 살아남.
 // =====================================================================
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d', { alpha: false });
-ctx.imageSmoothingEnabled = false;
-
 const W = 360, H = 640;
+const RES = 2;
+
+const canvas = document.getElementById('gameCanvas');
+canvas.width = W * RES;
+canvas.height = H * RES;
+const ctx = canvas.getContext('2d', { alpha: false });
+ctx.setTransform(RES, 0, 0, RES, 0, 0); // 기본 변환 — 다른 코드에서 setTransform/resetTransform 금지 (save/restore만 사용)
+ctx.imageSmoothingEnabled = false;
 
 // 캔버스 픽셀 폰트 미리 불러오기 (갈무리 · SIL OFL 1.1). 실패해도 monospace/sans-serif로 표시됨
 try {
@@ -44,7 +50,7 @@ try {
 
 function rect(x, y, w, h, color) {
   ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); // 논리 격자 고정 → 모든 도트·스프라이트가 같은 격자로 이동
 }
 
-export { H, PAL, W, ctx, rect };
+export { H, PAL, RES, W, ctx, rect };

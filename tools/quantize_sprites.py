@@ -4,7 +4,9 @@
 규칙 (RULES.md):
   1. src/palette.js의 20색 고정 팔레트(PAL) 외 색상 0% (가장 가까운 PAL 단색으로 매핑)
   2. 알파 채널은 임계값(기본 128) 기준으로 0(완전 투명) 또는 255(완전 불투명)으로 이진화 (반투명 0%)
-  3. 지정 도트 규격(주인공 36x36, 일반 적 32x32, 보스 56x56, 타일 44x16)으로 Nearest-Neighbor 리샘플링
+  3. 고해상도 도트 규격(주인공 96x96, 일반 적 80x80, 보스 224x224, 타일 88x32)으로 영역 평균(BOX) 축소
+     — AI가 그린 고해상도 원본은 Nearest로 줄이면 노이즈가 심해서 기본값을 BOX로 둠 (--resample nearest로 변경 가능)
+     — res = 시트 픽셀 ÷ 논리 픽셀 (캔버스 RES 2배 기준). 그릴 때 논리 크기 = frameW × scale ÷ res
   4. 변환된 PNG를 assets/sprites/에 저장하고 런타임 로더용 assets/sprites/manifest.json 갱신
 
 사용법:
@@ -39,29 +41,33 @@ SHEET_SPECS: Dict[str, Dict[str, object]] = {
         "key": "hero",
         "cols": 6,      # IDLE, JUMP, PUNCH, KICK, HIT, DYING
         "rows": 1,
-        "frameW": 36,
-        "frameH": 36,
+        "frameW": 96,
+        "frameH": 96,
+        "res": 2,       # 논리 48x48 (720x1280 캔버스에서 1:1 디바이스 픽셀)
     },
     "enemies_sheet.png": {
         "key": "enemies",
         "cols": 4,      # crate(1HIT), slime(1HIT), goblin_armored(2HIT), goblin_broken(1HP)
         "rows": 1,
-        "frameW": 32,
-        "frameH": 32,
+        "frameW": 80,
+        "frameH": 80,
+        "res": 2,       # 논리 40x40
     },
     "boss_sheet.png": {
         "key": "boss",
         "cols": 3,      # iron_giant, slime_king, bomb_lord (1x1 단일 보스 이미지도 자동 지원)
         "rows": 1,
-        "frameW": 56,
-        "frameH": 56,
+        "frameW": 224,
+        "frameH": 224,
+        "res": 4,       # 논리 56x56, 보스 아레나에서 scale 2로 그려 112x112 논리 = 224 디바이스 픽셀 1:1
     },
     "tiles_sheet.png": {
         "key": "tiles",
         "cols": 4,      # normal, gold, crumble, cracked
         "rows": 1,
-        "frameW": 44,
-        "frameH": 16,
+        "frameW": 88,
+        "frameH": 32,
+        "res": 2,       # 논리 44x16 (계단 STAIR_W와 동일)
     },
 }
 
@@ -143,8 +149,9 @@ def quantize_image(
     frame_w: int,
     frame_h: int,
     alpha_threshold: int = 128,
+    resample: str = "box",
 ) -> Dict[str, object]:
-    """투명 배경 PNG를 이진 알파 + Nearest-Neighbor + 20색 PAL로 양자화해 저장."""
+    """투명 배경 PNG를 이진 알파 + 영역 평균(또는 Nearest) 축소 + 고정 PAL로 양자화해 저장."""
     with Image.open(src_path) as im:
         rgba = im.convert("RGBA")
         orig_w, orig_h = rgba.size
@@ -153,8 +160,11 @@ def quantize_image(
     target_w = eff_cols * frame_w
     target_h = eff_rows * frame_h
 
-    # 1) Nearest-Neighbor 리샘플링 (블러·안티앨리어싱 금지)
-    resized = rgba.resize((target_w, target_h), resample=Image.Resampling.NEAREST)
+    # 1) 축소: BOX는 프리멀티플라이드 알파로 평균해 배경색 번짐 방지 (이후 2)에서 알파 이진화·PAL 단색화)
+    if resample == "nearest":
+        resized = rgba.resize((target_w, target_h), resample=Image.Resampling.NEAREST)
+    else:
+        resized = rgba.convert("RGBa").resize((target_w, target_h), resample=Image.Resampling.BOX).convert("RGBA")
 
     # 2) 알파 이진화 (0 또는 255) + 20색 PAL 최근접 단색 매핑
     get_px = lambda im_obj: list(im_obj.get_flattened_data()) if hasattr(im_obj, "get_flattened_data") else list(im_obj.getdata())
@@ -207,6 +217,7 @@ def build_sprites(
     out_dir: Path,
     palette_js: Path,
     alpha_threshold: int = 128,
+    resample: str = "box",
 ) -> Dict[str, object]:
     pal_entries = load_palette_from_js(palette_js)
     pal_rgbs = [rgb for _, _, rgb in pal_entries]
@@ -229,6 +240,7 @@ def build_sprites(
             frame_w=int(spec["frameW"]),
             frame_h=int(spec["frameH"]),
             alpha_threshold=alpha_threshold,
+            resample=resample,
         )
         sheet_key = str(spec["key"])
         manifest_sheets[sheet_key] = {
@@ -237,12 +249,13 @@ def build_sprites(
             "rows": info["rows"],
             "frameW": info["frameW"],
             "frameH": info["frameH"],
+            "res": spec.get("res", 1),
         }
         converted_count += 1
         print(
             f"[OK] {filename}: {info['origSize'][0]}x{info['origSize'][1]} -> "
             f"{info['size'][0]}x{info['size'][1]} ({info['cols']}x{info['rows']} @ "
-            f"{info['frameW']}x{info['frameH']}), PAL {info['colorsUsed']}/20색, "
+            f"{info['frameW']}x{info['frameH']}, res {spec.get('res', 1)}), PAL {info['colorsUsed']}/{len(pal_entries)}색, "
             f"반투명 정리 {info['semiAlphaFixed']}px"
         )
 
@@ -267,6 +280,7 @@ def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
     p.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR, help="변환 결과 폴더 (기본: assets/sprites)")
     p.add_argument("--palette", type=Path, default=DEFAULT_PALETTE_JS, help="PAL 정의 JS (기본: src/palette.js)")
     p.add_argument("--threshold", type=int, default=128, help="알파 이진화 임계값 0~255 (기본: 128)")
+    p.add_argument("--resample", choices=["box", "nearest"], default="box", help="축소 방식 (기본: box 영역 평균)")
     return p.parse_args(argv)
 
 
@@ -274,7 +288,7 @@ def main(argv: List[str] | None = None) -> int:
     args = parse_args(argv)
     if not (0 <= args.threshold <= 255):
         raise SystemExit("--threshold는 0~255 사이여야 합니다.")
-    build_sprites(args.raw_dir, args.out_dir, args.palette, args.threshold)
+    build_sprites(args.raw_dir, args.out_dir, args.palette, args.threshold, args.resample)
     return 0
 
 

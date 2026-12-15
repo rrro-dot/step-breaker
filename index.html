@@ -53,11 +53,12 @@
 
     .cabinet { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; }
     .viewport-wrap {
-      position: relative; width: 100%; aspect-ratio: 9 / 16; max-height: 640px;
+      position: relative; width: 100%; aspect-ratio: 9 / 16; max-height: 648px; /* 테두리 4px×2 포함 → 내부 640px = 캔버스 0.5배 정확히 */
       background: #0f0c1d; border: 4px solid #3c366b; border-radius: 10px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
     }
     #gameCanvas {
-      display: block; width: 100%; height: 100%;
+      display: block; width: 100%; height: 100%; flex: none; /* 실제 크기는 game.js fitCanvasToDevicePixels()가 지정 */
       image-rendering: -moz-crisp-edges; image-rendering: -webkit-crisp-edges;
       image-rendering: pixelated; image-rendering: crisp-edges;
     }
@@ -277,7 +278,7 @@
     <main class="workspace">
       <section class="cabinet">
         <div id="viewportWrap" class="viewport-wrap">
-          <canvas id="gameCanvas" width="360" height="640"></canvas>
+          <canvas id="gameCanvas" width="720" height="1280"></canvas>
 
           <!-- Start Overlay -->
           <div id="startOverlay" class="overlay">
