@@ -8,4 +8,5 @@
 - **충돌 방지:** 작업 시작 전·PR 열기 전에 최신 `main`을 받아 맞추고, 열린 PR과 겹치는 파일이 있으면 PR 본문에 적을 것 (`RULES.md` 5장 6번).
 - **그래픽:** 32색 단청 팔레트만, 반투명 금지(`rgba`·`globalAlpha` 금지), `ctx.setTransform` 금지(`palette.js`의 `resetRenderTransform`만 예외).
 - **상태·보간:** 공유 상태는 `S`에, 움직이는 오브젝트는 `forEachInterpObject()` 등록, 순간이동 시 `requestInterpSnap()`.
+- **이미지 생성:** 스프라이트를 새로 만들 때는 `docs/ART_PROMPT.md` 규칙을 프롬프트에 붙일 것.
 - **브랜치:** `main` 직접 푸시 금지. 새 브랜치 → PR → 기획자 승인 후 병합.
