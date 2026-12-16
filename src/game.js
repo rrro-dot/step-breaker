@@ -259,6 +259,7 @@ S.bossKOs = 0;
 S.timeGauge = 100;
 S.feverGauge = 0;
 S.feverTimer = 0;
+S.feverEntryTimer = 0;
 S.feverStaggerTimer = 0;
 S.lightningGauge = 0;
 S.lightningReadyNotified = false;
@@ -568,6 +569,7 @@ function startGame() {
   S.timeGauge = 100;
   S.feverGauge = S.selectedTrait === 'speed' ? 40 : 0;
   S.feverTimer = 0;
+  S.feverEntryTimer = 0;
   S.feverStaggerTimer = 0;
   S.lightningGauge = 0;
   S.lightningReadyNotified = false;
@@ -772,9 +774,12 @@ function notifyShieldBroken(cx, cy) {
 function activateFever() {
   S.feverGauge = 0;
   S.feverTimer = FEVER_DURATION;
+  S.feverEntryTimer = 0.9; // 진입 순간 큰 FEVER!! 스플래시 표시 시간
   S.feverStaggerTimer = 0;
   S.timeGauge = Math.min(100, S.timeGauge + 10);
   S.cam.shake = 8;
+  flashBorder(PAL.flameMid, 0.45);
+  vibrate(HAPTIC_CFG.heavy);
   SFX.fever();
   let melted = 0;
   for (let i = S.floor + 1; i < S.stairs.length; i++) {
@@ -1556,6 +1561,7 @@ function updateFixed(dt) {
       S.feverTimer = Math.max(0, S.feverTimer - dt);
       if (S.feverTimer === 0) restoreUnreachedMeltedEnemies();
     }
+    if (S.feverEntryTimer > 0) S.feverEntryTimer = Math.max(0, S.feverEntryTimer - dt);
   } else if (S.state === 'SHOP') {
     updateCardUI(dt, confirmCardUIChoice);
     PixelFX.update();
@@ -1646,6 +1652,31 @@ function drawFeverBanner() {
   ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
   ctx.fillStyle = pulse ? PAL.flash : PAL.goldBright;
   ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2, by + (VIEW.isPC ? 14 : 17));
+}
+
+// 피버 진입 순간 화면 중앙에 크게 뜨는 FEVER!! 스플래시 (입력은 막지 않음)
+function drawFeverEntrySplash() {
+  if (S.feverEntryTimer <= 0) return;
+  const t = 1 - S.feverEntryTimer / 0.9; // 0 → 1
+  const scale = t < 0.25 ? 0.6 + (t / 0.25) * 0.55 : 1.15 - Math.min(1, (t - 0.25) / 0.75) * 0.15;
+  const cx = Math.round(W / 2), cy = Math.round(H * 0.38);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.font = "900 44px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.ink;
+  ctx.fillText('🔥 FEVER!!', 3, 3);
+  ctx.fillStyle = PAL.redBright;
+  ctx.fillText('🔥 FEVER!!', 0, 0);
+  ctx.fillStyle = PAL.goldBright;
+  ctx.fillText('🔥 FEVER!!', 0, -3);
+  ctx.font = "900 15px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.fillStyle = PAL.ink;
+  ctx.fillText('모든 적 1타 돌파 · 시간 정지', 2, 26);
+  ctx.fillStyle = PAL.flash;
+  ctx.fillText('모든 적 1타 돌파 · 시간 정지', 0, 24);
+  ctx.restore();
 }
 
 function drawShieldShards(ox, oy) {
@@ -2156,6 +2187,7 @@ function render() {
   drawShieldHUD();
   drawBreakHUD();
   drawFeverBanner();
+  drawFeverEntrySplash();
   drawBossCountdownBanner();
   drawBannerAndBorder();
   drawPCKeyGuide();
