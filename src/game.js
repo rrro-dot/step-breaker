@@ -2063,7 +2063,8 @@ function render() {
     Lighting.addLight(ox + a.x, oy + a.y - 18, 150, 1.7, 'cool', 42);
   }
   if (S.feverTimer > 0) {
-    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 95, 1.25, 'warm', 44); // 반경·강도 축소: 적까지 금색으로 물들어 주인공과 구분이 안 됐음
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 175, 1.65, 'warm', 44); // 가까워진 적이 금색으로 물드는 건 유지
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 55, 2.2, 'cool', 44); // 주인공만 청백색 램프가 이겨서 적(금색)과 구분
   }
   Lighting.applyFlashes(ox, oy, true);
 
