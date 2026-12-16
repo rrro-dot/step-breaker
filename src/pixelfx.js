@@ -10,6 +10,7 @@ import * as electrifiedFx from './vendor/pixelfx/fx/lightning/electrified.js';
 import * as bulletImpact from './vendor/pixelfx/fx/impacts/bullet-impact.js';
 import * as critHit from './vendor/pixelfx/fx/impacts/crit-hit.js';
 import * as parryFx from './vendor/pixelfx/fx/impacts/parry.js';
+import * as burningFx from './vendor/pixelfx/fx/status/burning.js';
 
 // =====================================================================
 // 4. PROCEDURAL PIXELFX SYSTEM (PAL 32-COLOR OPAQUE RECT OVERLAYS)
@@ -523,6 +524,7 @@ const PFX_DASH_TAIL = 0.35;        // 대시가 끝난 뒤 손뼉 벼락 잔상 
 // pixelfx 램프를 처음부터 32색 PAL 값으로 넘김 (어두움 → 밝음)
 const PFX_VOLT = () => [PAL.ink, PAL.night, PAL.blueDark, PAL.blueMid, PAL.blueLight, PAL.blueBright, PAL.flash, PAL.flash];
 const PFX_SPARKS = () => [PAL.flash, PAL.goldBright, PAL.blueBright, PAL.blueLight];
+const PFX_FIRE = () => [PAL.redDark, PAL.redDark, PAL.redMid, PAL.redMid, PAL.redBright, PAL.goldDark, PAL.goldMid, PAL.goldBright, PAL.flash];
 
 const pfxPalCache = new Map();
 let pfxPalRgb = null;
@@ -558,11 +560,11 @@ function makePfxLayer(w, h) {
   const g = canvas.getContext('2d');
   return { w, h, frame: createFrame(w, h), canvas, g, img: g.createImageData(w, h) };
 }
-function blitPfxLayer(L, sx, sy, flip) {
+function blitPfxLayer(L, sx, sy, flip, cut = PFX_ALPHA_CUT) {
   const d = L.img.data;
   composite(L.frame, d, null);
   for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < PFX_ALPHA_CUT) { d[i + 3] = 0; continue; }
+    if (d[i + 3] < cut) { d[i + 3] = 0; continue; }
     const v = pfxNearestPal(d[i], d[i + 1], d[i + 2]);
     d[i] = (v >> 16) & 255; d[i + 1] = (v >> 8) & 255; d[i + 2] = v & 255; d[i + 3] = 255;
   }
@@ -611,6 +613,7 @@ const LightningDashFX = {
   /** 고정 60Hz 로직 틱에서 호출 (PixelFX.update) */
   update() {
     this.updateAura(S.state === 'PLAYING' && S.lightningGauge >= 100);
+    this.updateBurn(S.feverTimer > 0 && (S.state === 'PLAYING' || S.state === 'AUTO_MOVE'));
     const D = this.dash;
     if (D) {
       if (D.following && S.state === 'AUTO_MOVE') { D.anchor.x = S.player.x; D.anchor.y = S.player.y; D.dir = S.player.dir; }
@@ -690,6 +693,42 @@ const LightningDashFX = {
     A.act.update(PFX_STEP);
     if (A.act.done()) this.aura = null;
   },
+  // ---- 피버 주인공 불붙음: pixelfx fx/status/burning + createAct (기존 불꽃 잔상 대체) ----
+  burn: null,      // { act, back, front, anchor, ox, oy, dir, fading }
+  /** 로직 틱: 피버 중이면 burning을 켜고, 끝나면 0.3초 페이드로 끔 */
+  updateBurn(active) {
+    const B = this.burn;
+    if (active && !B) {
+      const masks = this.buildAuraMasks();
+      if (!masks) return;
+      const [w, h] = burningFx.meta.size, [ox, oy] = burningFx.meta.origin;
+      const dir = S.player.dir === -1 ? -1 : 1;
+      const act = createAct(burningFx, { x: ox, y: oy, seed: 3, palette: PFX_FIRE(), char: [PAL.ink, PAL.woodDark, PAL.redDark], smoke: PAL.stoneMid, actor: dir === -1 ? masks.l : masks.r });
+      const x = S.player.x, y = S.player.y;
+      this.burn = { act, back: makePfxLayer(w, h), front: makePfxLayer(w, h), anchor: { x, y, prevX: x, prevY: y }, ox, oy, dir, fading: false };
+      return;
+    }
+    if (!B) return;
+    if (!active && !B.fading) { B.fading = true; B.act.stop(); }
+    if (active && B.fading) { this.burn = null; this.updateBurn(true); return; }
+    B.anchor.x = S.player.x; B.anchor.y = S.player.y;
+    const dir = S.player.dir === -1 ? -1 : 1;
+    if (dir !== B.dir && this.auraMasks) { B.dir = dir; B.act.fx.options.actor = dir === -1 ? this.auraMasks.l : this.auraMasks.r; }
+    B.act.update(PFX_STEP);
+    if (B.act.done()) this.burn = null;
+  },
+  /** layer: 'back'(도사 뒤) · 'front'(도사 위) */
+  drawBurn(ox, oy, layer, scale = 1) {
+    const B = this.burn;
+    if (!B) return;
+    const L = layer === 'back' ? B.back : B.front;
+    clearFrame(L.frame);
+    B.act.fx.draw(L.frame, layer);
+    L.frame.light.fill(0); // 발광 버퍼는 알파 이진화 후 사각 박스로 남음 — 색상 버퍼만 사용
+    const fx = ox + B.anchor.x, fy = oy + B.anchor.y;
+    drawWithPose(fx, fy, scale !== 1 ? { sx: scale, sy: scale } : null, () => blitPfxLayer(L, fx - B.ox, fy - B.oy, false, 250)); // 반투명 음영(shade)은 박스로 남음 — 불투명 픽셀만
+  },
+
   /** act 공격(jolt) 구간이면 도사를 1px 떨게 할 오프셋 */
   auraJolt() {
     const A = this.aura;
@@ -720,6 +759,7 @@ const LightningDashFX = {
   interpObjects() {
     const out = [];
     if (this.aura) out.push(this.aura.anchor);
+    if (this.burn) out.push(this.burn.anchor);
     if (this.dash) out.push(this.dash.anchor);
     for (const k of this.strikes) out.push(k.anchor);
     return out;
@@ -739,7 +779,7 @@ const LightningDashFX = {
       blitPfxLayer(D.layer, ox + D.anchor.x - D.ox, oy + D.anchor.y - D.oy, false);
     }
   },
-  clear() { this.dash = null; this.strikes.length = 0; this.aura = null; },
+  clear() { this.dash = null; this.strikes.length = 0; this.aura = null; this.burn = null; },
 };
 
 // =====================================================================
@@ -1119,7 +1159,15 @@ function drawBackground() {
   const zoneIdx = Math.floor(S.floor / BG_ZONE_LEN) % BG_ZONES.length;
   const zone = BG_ZONES[zoneIdx];
 
-  drawSkyBands(zone.sky);
+  const feverBg = S.feverTimer > 0;
+  drawSkyBands(feverBg ? ['ink', 'redDark', 'redMid'] : zone.sky); // 피버 동안 하늘만 붉게
+  if (feverBg) { // 속도감 세로선 (결정적 해시, PAL 불투명)
+    for (let i = 0; i < 14; i++) {
+      const x = (i * 61 + 17) % W, len = 18 + (i % 4) * 10;
+      const y = ((i * 137 + S.tickCount * 6) % (H + 60)) - 30;
+      rect(x, y, 2, len, i % 3 === 0 ? PAL.goldMid : PAL.redBright);
+    }
+  }
 
   // 별 (캔버스 전체 풀블리드 · 아주 느린 패럴랙스)
   if (zone.stars) {
@@ -1407,12 +1455,7 @@ function drawRaymanHero(sx, sy, scale = 1) {
   // 모션 시트는 발끝이 칸 바닥선에 맞춰져 있어 킥 들썩임·대기 흔들림을 그림 자체가 표현 (점프만 띄움)
   const yOff = isJump ? -7 : hasMotion ? 0 : isKick ? -4 : bob;
 
-  if (S.feverTimer > 0) {
-    const fw = Math.round(36 * sc), fh = Math.round(38 * sc);
-    const iw = Math.round(28 * sc), ih = Math.round(30 * sc);
-    rect(cx - Math.round(fw / 2), cy - fh + yOff, fw, fh, PAL.redBright);
-    rect(cx - Math.round(iw / 2), cy - ih - Math.round(4 * sc) + yOff, iw, ih, PAL.goldMid);
-  }
+  // 피버 주인공 불붙음은 pixelfx burning (drawBurn) — 기존 사각 박스 제거
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
   const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
