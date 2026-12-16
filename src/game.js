@@ -235,6 +235,7 @@ function createEmptyCardUI() {
 }
 
 S.state = 'START';
+S.paused = false;
 // START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
 S.cardUI = createEmptyCardUI();
 S.selectedTrait = 'guardian';
@@ -545,6 +546,9 @@ function reanchorAfterFork(forkIdx, chosenX) {
 // =====================================================================
 function startGame() {
   ensureAudio();
+  S.paused = false;
+  const bp = document.getElementById('btnPause');
+  if (bp) { bp.textContent = '⏸'; bp.classList.remove('paused'); }
   clearPendingDir();
   heldDirs.left = false; heldDirs.right = false;
   S.stairs = [];
@@ -1250,6 +1254,7 @@ function triggerGameOver(reason, kind = 'fall', dir = S.player.dir) {
 // 13. FIXED UPDATE LOOP (60Hz)
 // =====================================================================
 function updateFixed(dt) {
+  if (S.paused) return; // 일시정지: 로직 전체 동결 (렌더는 계속)
   S.tickCount++;
   Lighting.update(dt);
   if (S.gameOverLockout > 0) S.gameOverLockout = Math.max(0, S.gameOverLockout - dt);
@@ -1624,21 +1629,21 @@ function drawLightningBolt(ox, oy, topYOverride) {
 }
 
 function drawShieldHUD() {
-  const baseY = VIEW.hudTop + (VIEW.isPC ? 47 : 66);
+  const baseY = VIEW.hudTop + (VIEW.isPC ? 50 : 74); // 일시정지 버튼 아래로
   const intact = Math.min(S.shieldStacks, 8);
   for (let i = 0; i < intact; i++) {
-    const ix = 12 + i * 16;
-    rect(ix, baseY, 12, 11, PAL.void);
-    rect(ix + 2, baseY + 11, 8, 3, PAL.void);
-    rect(ix + 1, baseY + 1, 10, 9, PAL.cyanMid);
-    rect(ix + 3, baseY + 10, 6, 3, PAL.cyanMid);
-    rect(ix + 2, baseY + 2, 4, 3, PAL.white);
+    const ix = 12 + i * 22;
+    rect(ix, baseY, 18, 16, PAL.void);
+    rect(ix + 3, baseY + 16, 12, 4, PAL.void);
+    rect(ix + 2, baseY + 2, 14, 13, PAL.cyanMid);
+    rect(ix + 5, baseY + 15, 8, 4, PAL.cyanMid);
+    rect(ix + 4, baseY + 4, 5, 4, PAL.white);
   }
   // 방금 깨진 방패 슬롯 파쇄 애니메이션
   if (S.shieldBreakTimer > 0 && S.shieldBreakSlot >= 0 && S.shieldBreakSlot < 8) {
     const prog = 1 - S.shieldBreakTimer / SHIELD_SAVE_CFG.breakFxDur;
     const split = Math.round(prog * 7);
-    const ix = 12 + S.shieldBreakSlot * 16;
+    const ix = 12 + S.shieldBreakSlot * 22;
     const col = S.tickCount % 4 < 2 ? PAL.white : (prog < 0.45 ? PAL.cyanMid : PAL.trapMid);
     rect(ix - split, baseY + Math.round(prog * 3), 5, 10, PAL.void);
     rect(ix + 1 - split, baseY + 1 + Math.round(prog * 3), 4, 8, col);
@@ -2018,16 +2023,17 @@ function render() {
   const tBarY = ht + (isPC ? 6 : 10), tBarH = isPC ? 10 : 14;
   const fBarY = ht + (isPC ? 18 : 28), fBarH = isPC ? 4 : 6;
   const textY = ht + (isPC ? 36 : 51);
-  const barW = W - 24;
+  const barX = isPC ? 56 : 52; // 좌측 일시정지 버튼 자리
+  const barW = W - barX - 12;
   const drawGauge = (y, h, ratio, col) => {
-    rect(11, y - 1, barW + 2, h + 2, PAL.stoneDark); // 프레임
-    rect(12, y, barW, h, PAL.bgDark);
+    rect(barX - 1, y - 1, barW + 2, h + 2, PAL.stoneDark); // 프레임
+    rect(barX, y, barW, h, PAL.bgDark);
     const fillW = Math.max(0, Math.round(Math.min(1, ratio) * barW));
     if (fillW > 0) {
-      rect(12, y, fillW, h, col);
-      rect(12, y, fillW, 2, PAL.white); // 상단 하이라이트
+      rect(barX, y, fillW, h, col);
+      rect(barX, y, fillW, 2, PAL.white); // 상단 하이라이트
     }
-    for (let q = 1; q < 4; q++) rect(12 + Math.round((barW * q) / 4), y, 1, h, PAL.void); // 25% 눈금
+    for (let q = 1; q < 4; q++) rect(barX + Math.round((barW * q) / 4), y, 1, h, PAL.void); // 25% 눈금
   };
   const timeCol = S.feverTimer > 0 ? PAL.flameMid
     : S.timeGauge < 25 ? (S.tickCount % 12 < 6 ? PAL.trapMid : PAL.redBright)
@@ -2036,9 +2042,9 @@ function render() {
   if (S.feverTimer > 0) {
     ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
     ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
-    ctx.fillText('🔥 TIME FREEZE', W / 2 + 1, tBarY + (isPC ? 9 : 12));
+    ctx.fillText('🔥 TIME FREEZE', barX + barW / 2 + 1, tBarY + (isPC ? 9 : 12));
     ctx.fillStyle = PAL.white;
-    ctx.fillText('🔥 TIME FREEZE', W / 2, tBarY + (isPC ? 8 : 11));
+    ctx.fillText('🔥 TIME FREEZE', barX + barW / 2, tBarY + (isPC ? 8 : 11));
   }
   const feverReady = S.feverTimer <= 0 && S.feverGauge >= 100;
   drawGauge(fBarY, fBarH,
@@ -2052,11 +2058,30 @@ function render() {
     ctx.fillStyle = col;
     ctx.fillText(txt, x, textY);
   };
-  hudText(`${S.floor}F`, 12, PAL.white, 'left');
-  hudText(`🥊${S.kickKOs}`, isPC ? 74 : 66, PAL.flameMid, 'left');
-  const comboCol = S.combo >= 50 ? PAL.goldHi : S.combo >= 30 ? PAL.goldMid : S.combo >= 10 ? PAL.cyanMid : PAL.stairTop;
-  hudText(`${S.combo} COMBO`, W / 2 + (isPC ? 0 : 10), comboCol, 'center');
+  hudText(`🥊${S.kickKOs}`, barX, PAL.flameMid, 'left');
   hudText(`${S.gold}G`, W - 12, PAL.goldMid, 'right');
+  // 오른 계단수 중앙 크게 (박스 없음) + 콤보 배지
+  ctx.font = isPC ? "17px 'SBEmoji12', 'DazelDS15', monospace" : "19px 'SBEmoji12', 'DazelDS15', monospace";
+  const floorTxt = `${S.floor}F`;
+  hudText(floorTxt, W / 2, PAL.white, 'center');
+  if (S.combo > 0) {
+    const comboCol = S.combo >= 50 ? PAL.goldHi : S.combo >= 30 ? PAL.goldMid : S.combo >= 10 ? PAL.cyanMid : PAL.stairTop;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
+    const badgeTxt = `${S.combo} COMBO`;
+    const bw = Math.round(ctx.measureText(badgeTxt).width) + 10;
+    const bx = Math.round(W / 2 + ctx.measureText(floorTxt).width / 2 + 6);
+    rect(bx, textY - 17, bw, 13, PAL.void);
+    rect(bx + 1, textY - 16, bw - 2, 11, PAL.blueDark);
+    ctx.textAlign = 'center'; ctx.fillStyle = comboCol;
+    ctx.fillText(badgeTxt, bx + bw / 2, textY - 7);
+  }
+  if (S.paused) {
+    ctx.font = "19px 'SBEmoji12', 'DazelDS15', monospace";
+    ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink;
+    ctx.fillText('⏸ 일시정지', W / 2 + 1, Math.round(H * 0.4) + 1);
+    ctx.fillStyle = PAL.white;
+    ctx.fillText('⏸ 일시정지', W / 2, Math.round(H * 0.4));
+  }
 
   drawShieldHUD();
   drawFeverBanner();
@@ -2109,6 +2134,13 @@ function selectTrait(id) {
 traitCards.forEach((c) => c.addEventListener('click', () => { ensureAudio(); selectTrait(c.dataset.trait); }));
 
 btnStart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
+const btnPause = document.getElementById('btnPause');
+function togglePause() {
+  if (!['PLAYING', 'AUTO_MOVE', 'BOSS_FIGHT', 'BOSS_INTRO', 'BOSS_OUTRO'].includes(S.state)) return;
+  S.paused = !S.paused;
+  if (btnPause) { btnPause.textContent = S.paused ? '▶' : '⏸'; btnPause.classList.toggle('paused', S.paused); }
+}
+if (btnPause) btnPause.addEventListener('click', (e) => { e.preventDefault(); togglePause(); });
 btnRestart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 const launchBossTest = (type) => {
   if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');

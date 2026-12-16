@@ -101,6 +101,15 @@
       image-rendering: pixelated; image-rendering: crisp-edges;
     }
     .grayscale-on #gameCanvas { filter: grayscale(100%) contrast(1.08); }
+    .btn-pause {
+      position: absolute; top: 8px; left: 8px; z-index: 30;
+      width: 40px; height: 64px; border-radius: 8px;
+      background: #181E38; border: 2px solid #6A7388; color: #FFFBF0;
+      font-size: 18px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 4px 0 #0B0B14;
+    }
+    .btn-pause:active { transform: translateY(3px); box-shadow: 0 1px 0 #0B0B14; }
+    .btn-pause.paused { background: #1C346E; border-color: #F2B632; color: #FFF282; }
 
     .overlay {
       position: absolute; inset: 0; z-index: 35; background: #0B0B14; /* PAL.ink 단색 (반투명 금지) */
@@ -393,6 +402,7 @@
       <section id="cabinet" class="cabinet">
         <div id="viewportWrap" class="viewport-wrap">
           <canvas id="gameCanvas" width="720" height="1560"></canvas>
+          <button id="btnPause" type="button" class="btn-pause" aria-label="일시정지" title="일시정지 (P)">⏸</button>
 
           <!-- Start Overlay -->
           <div id="startOverlay" class="overlay">
