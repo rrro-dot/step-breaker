@@ -236,7 +236,7 @@ function createEmptyCardUI() {
 }
 
 S.state = 'START';
-// START | PLAYING | AUTO_MOVE | FORK_CHOICE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
+// START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
 S.cardUI = createEmptyCardUI();
 S.selectedTrait = 'guardian';
 S.bestFloor = 0;
@@ -830,13 +830,13 @@ function handleStepInput(dx) {
   const curStair = S.stairs[S.floor];
   const nextStair = S.stairs[S.floor + 1];
 
-  // Fork Stair (50·150·250F 갈림길 단청 선택 카드 UI 오픈)
+  // Fork Stair (50·150·250F 갈림길: 흐름을 끊지 않고 계단 방향으로 바로 선택 — ◀ 안전 / ▶ 위험)
   if (nextStair.type === 'fork') {
     if (curStair && curStair.type === 'crumble' && S.crumbleTimer > 0) {
       S.gold += Math.round(15 * getGoldMult());
     }
     S.crumbleTimer = 0; S.showNextArrowHighlight = false; S.landingInputGrace = 0; S.landingTimerGrace = 0;
-    openForkChoice(nextStair, dx === -1 ? 0 : 1);
+    chooseForkByDirection(nextStair, dx);
     return;
   }
 
@@ -1091,75 +1091,30 @@ function updateShopRefillUI() {
   }
 }
 
-function openForkChoice(forkStair, initialIdx = 0) {
-  clearPendingDir();
-  S.state = 'FORK_CHOICE';
-  shopOverlay.classList.add('hidden');
-  startOverlay.classList.add('hidden');
-  gameOverOverlay.classList.add('hidden');
-
-  const fg = Math.round(80 * getGoldMult());
-  const floorLabel = forkStair ? forkStair.index : (S.floor + 1);
-  const defs = [
-    {
-      id: 'safe',
-      frame: 'plum',
-      iconId: 'safe',
-      keyHint: '◀ [1]',
-      grade: '안전',
-      gradeTone: 'safe',
-      title: '안전 길',
-      statText: '+35% TIME',
-      desc: '시간 게이지를 즉시 회복하고 6칸 동안 붕괴·금 간 계단 없음',
-      subBadge: '6칸 함정 면제',
-    },
-    {
-      id: 'risk',
-      frame: 'crane',
-      iconId: 'risk',
-      keyHint: '▶ [2]',
-      grade: '특수',
-      gradeTone: 'risk',
-      title: '위험 길',
-      statText: `+${fg}G · 피버+35%`,
-      desc: '대량 골드와 피버 충전 대신 6칸 동안 시간 감소 1.35배 가속',
-      subBadge: '고위험 · 고보상',
-    },
-  ];
-  const layout = computeCardUILayout('fork', defs.length);
-  const cards = defs.map((def, i) => {
-    const sl = layout.slots[i];
-    const startY = sl.y + 92;
-    return {
-      ...def,
-      x: sl.x,
-      y: startY,
-      prevX: sl.x,
-      prevY: startY,
-      targetX: sl.x,
-      targetY: sl.y,
-      w: sl.w,
-      h: sl.h,
-      flip: 0,
-      revealDelay: 0.06 + i * 0.12,
-    };
-  });
-
-  S.cardUI = {
-    active: true,
-    mode: 'fork',
-    title: `${floorLabel}F 갈림길 선택`,
-    subtitle: 'FORK CHOICE // TIME PAUSED',
-    cards,
-    selectedIdx: initialIdx === 1 ? 1 : 0,
-    pickedIdx: -1,
-    confirmTimer: 0,
-    elapsed: 0,
-    forkStairIdx: forkStair ? forkStair.index : -1,
-    refillRect: null,
-  };
-  requestInterpSnap();
-  updateLightningButtonUI();
+// 갈림길 방향 선택: ◀ 안전 길(시간 +35%, 6칸 함정 면제) / ▶ 위험 길(골드·피버, 6칸 시간 가속)
+function chooseForkByDirection(forkStair, dx) {
+  if (!forkStair || forkStair.chosen) return;
+  if (dx === -1) {
+    S.player.dir = -1;
+    forkStair.chosen = 'safe';
+    reanchorAfterFork(forkStair.index, forkStair.leftX);
+    S.timeGauge = Math.min(100, S.timeGauge + 35);
+    S.forkSafeFloors = 6;
+    SFX.hourglass();
+    PixelFX.text(forkStair.x, forkStair.y - 34, '안전 +35% TIME', PAL.greenBright, true);
+  } else {
+    S.player.dir = 1;
+    forkStair.chosen = 'risk';
+    reanchorAfterFork(forkStair.index, forkStair.rightX);
+    const fg = Math.round(80 * getGoldMult());
+    S.gold += fg;
+    S.feverGauge = Math.min(100, S.feverGauge + 35);
+    S.forkRiskFloors = 6;
+    SFX.ko();
+    PixelFX.text(forkStair.x, forkStair.y - 34, `위험 +${fg}G`, PAL.goldBright, true);
+  }
+  advanceOneStep(forkStair, true);
+  updatePanel();
 }
 
 function openShop() {
@@ -1255,39 +1210,6 @@ function selectCardUIIndex(idx) {
 function confirmCardUIChoice(picked) {
   const ui = S.cardUI;
   if (!ui || !ui.active || !picked) return;
-  if (ui.mode === 'fork') {
-    const forkStair = ui.forkStairIdx >= 0 ? S.stairs[ui.forkStairIdx] : null;
-    S.cardUI = createEmptyCardUI();
-    S.state = 'PLAYING';
-    if (forkStair && !forkStair.chosen) {
-      if (picked.id === 'safe') {
-        S.player.dir = -1;
-        forkStair.chosen = 'safe';
-        reanchorAfterFork(forkStair.index, forkStair.leftX);
-        S.timeGauge = Math.min(100, S.timeGauge + 35);
-        S.forkSafeFloors = 6;
-        SFX.hourglass();
-        PixelFX.text(forkStair.x, forkStair.y - 34, '안전 +35% TIME', PAL.greenBright, true);
-      } else {
-        S.player.dir = 1;
-        forkStair.chosen = 'risk';
-        reanchorAfterFork(forkStair.index, forkStair.rightX);
-        const fg = Math.round(80 * getGoldMult());
-        S.gold += fg;
-        S.feverGauge = Math.min(100, S.feverGauge + 35);
-        S.forkRiskFloors = 6;
-        SFX.ko();
-        PixelFX.text(forkStair.x, forkStair.y - 34, `위험 +${fg}G`, PAL.goldBright, true);
-      }
-      advanceOneStep(forkStair, true);
-    }
-    S.landingTimerGrace = 0.30;
-    S.landingInputGrace = 0.15;
-    S.showNextArrowHighlight = true;
-    requestInterpSnap();
-    updatePanel();
-    return;
-  }
   pickSkill(picked.id, !!picked.isRareBonus);
 }
 
@@ -1634,7 +1556,7 @@ function updateFixed(dt) {
       S.feverTimer = Math.max(0, S.feverTimer - dt);
       if (S.feverTimer === 0) restoreUnreachedMeltedEnemies();
     }
-  } else if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+  } else if (S.state === 'SHOP') {
     updateCardUI(dt, confirmCardUIChoice);
     PixelFX.update();
     return;
@@ -2102,7 +2024,7 @@ function drawPCKeyGuide() {
 
 function render() {
   resetRenderTransform();
-  if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+  if (S.state === 'SHOP') {
     renderCardUI();
     PixelFX.render(0, 0);
     return;
@@ -2298,15 +2220,17 @@ if (btnTestForkCard) {
     ensureAudio();
     if (balancePanel) balancePanel.classList.add('collapsed');
     if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
-    // 첫 갈림길(FORK_OFFSET) 계단까지 미리 생성해 직전 층에서 갈림길 카드 UI를 즉시 시연
+    // 첫 갈림길(FORK_OFFSET) 직전 층으로 이동해 ◀/▶ 방향 선택을 바로 테스트
     while (S.stairs.length <= FORK_OFFSET + 6) S.stairs.push(createStair(S.stairs.length));
     S.floor = FORK_OFFSET - 1;
     const cur = S.stairs[S.floor];
     const forkStair = S.stairs[FORK_OFFSET];
     if (cur && forkStair) {
       forkStair.chosen = null;
+      S.state = 'PLAYING';
       S.player.x = cur.x; S.player.y = cur.y; S.cam.x = cur.x; S.cam.y = cur.y;
-      openForkChoice(forkStair, 0);
+      requestInterpSnap();
+      updatePanel();
     }
   });
 }
@@ -2335,11 +2259,6 @@ function dispatchDirInput(dx, nowMs = (typeof performance !== 'undefined' ? perf
   if (dx === -1) heldDirs.left = true;
   else if (dx === 1) heldDirs.right = true;
 
-  if (S.state === 'FORK_CHOICE') {
-    clearPendingDir();
-    selectCardUIIndex(dx === -1 ? 0 : 1);
-    return;
-  }
   if (S.state === 'SHOP') {
     clearPendingDir();
     const len = S.cardUI.cards.length;
@@ -2394,7 +2313,7 @@ if (btnLightning) {
     e.preventDefault();
     e.stopPropagation();
     if (S.state === 'DYING') { trySkipDying(); return; }
-    if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+    if (S.state === 'SHOP') {
       selectCardUIIndex(S.cardUI.selectedIdx);
       return;
     }
@@ -2421,14 +2340,14 @@ function clientToCanvasLogical(e) {
 }
 if (canvas) {
   canvas.addEventListener('pointermove', (e) => {
-    if ((S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') || S.cardUI.pickedIdx >= 0) return;
+    if (S.state !== 'SHOP' || S.cardUI.pickedIdx >= 0) return;
     const pt = clientToCanvasLogical(e);
     if (!pt) return;
     const hit = hitTestCardUI(pt.x, pt.y);
     if (hit && hit.kind === 'card') S.cardUI.selectedIdx = hit.index;
   });
   canvas.addEventListener('pointerdown', (e) => {
-    if (S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') return;
+    if (S.state !== 'SHOP') return;
     const pt = clientToCanvasLogical(e);
     if (!pt) return;
     const hit = hitTestCardUI(pt.x, pt.y);
@@ -2464,12 +2383,6 @@ window.addEventListener('keydown', (e) => {
   }
   if (S.state === 'GAMEOVER') {
     if (S.gameOverLockout <= 0 && ['Space', 'Enter', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyJ', 'KeyL'].includes(code)) startGame();
-    return;
-  }
-  if (S.state === 'FORK_CHOICE') {
-    if (code === 'Digit1' || code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') selectCardUIIndex(0);
-    else if (code === 'Digit2' || code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') selectCardUIIndex(1);
-    else if (code === 'Space' || code === 'Enter') selectCardUIIndex(S.cardUI.selectedIdx);
     return;
   }
   if (S.state === 'SHOP') {
@@ -2797,7 +2710,7 @@ export {
   handleStepInput,
   initSprites,
   notifyShieldBroken,
-  openForkChoice,
+  chooseForkByDirection,
   openShop,
   releaseDirInput,
   render,
