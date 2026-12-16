@@ -1,5 +1,6 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
 import { H, MIN_H, MOBILE_W_MAX, PAL, VIEW, W, canvas, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
+import { drawHundredFloorProgressBar } from './hud.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -2036,6 +2037,8 @@ function render() {
       : (i % 2 === 0 ? PAL.bgLight : PAL.blueDark);
     rect(x, ht + hudH, Math.min(12, W - x), 2, col);
   }
+  // 100층 단위 진행 바 (단청 띠 바로 아래)
+  drawHundredFloorProgressBar(ctx, S, 12, ht + hudH + 4, W - 24, 8);
 
   const tBarY = ht + (isPC ? 6 : 10), tBarH = isPC ? 10 : 14;
   const fBarY = ht + (isPC ? 18 : 28), fBarH = isPC ? 4 : 6;
