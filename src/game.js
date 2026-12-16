@@ -1,5 +1,5 @@
 // game.js — 공유 런 상태(S), 계단 생성, 전투, 상점, 고정 스텝 업데이트, 입력, 메인 루프 (엔트리)
-import { H, MIN_H, MOBILE_W_MAX, PAL, VIEW, W, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
+import { H, PAL, VIEW, W, canvas, ctx, detectViewportMode, rect, resetRenderTransform, resizeLogicalCanvas } from './palette.js';
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
@@ -23,8 +23,6 @@ import {
   SHOP_FIRST,
   SHOP_INTERVAL,
   SKILL_POOL,
-  STAIR_H,
-  STAIR_W,
   STEP_X,
   STEP_Y,
   VIEWPORT_CFG,
@@ -43,6 +41,7 @@ import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
 import { BulletImpactFX, LightningDashFX, ParryFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair, drawStairEnemies } from './pixelfx.js';
 import { boss, drawWaitingMiniBoss, exitBossToStairs, getBossLayout, handleBossInput, renderBossArena, shouldShowWaitingMiniBoss, startBossStage, updateBossFight } from './boss.js';
+import { computeCardUILayout, hitTestCardUI, renderCardUI, syncCardUILayout, updateCardUI } from './cards.js';
 
 // ---------------------------------------------------------------------
 // 공유 런 상태(S) — 여러 모듈이 읽고 쓰는 런 상태. 아래 6. GAME STATE에서 원래 순서대로 초기화됨
@@ -78,6 +77,8 @@ const btnTestBoss0 = document.getElementById('btnTestBoss0');
 const btnTestBoss1 = document.getElementById('btnTestBoss1');
 const btnTestBoss2 = document.getElementById('btnTestBoss2');
 const btnTestBoss3 = document.getElementById('btnTestBoss3');
+const btnTestForkCard = document.getElementById('btnTestForkCard');
+const btnTestBossShop = document.getElementById('btnTestBossShop');
 const traitCards = Array.from(document.querySelectorAll('.trait-card'));
 
 // =====================================================================
@@ -163,7 +164,7 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
   const sy = Math.floor(frameIdx / entry.cols) * fh;
 
   // 논리 크기 = 시트 픽셀 × scale ÷ res (res 2 시트는 720×1280 캔버스에 1:1 디바이스 픽셀로 찍힘)
-  const scale = Math.max(0.25, Number(opts.scale) || 1);
+  const scale = Math.max(1, Math.round(opts.scale || 1));
   const res = entry.res || 1;
   const dw = Math.max(1, Math.round(opts.w || (fw * scale) / res));
   const dh = Math.max(1, Math.round(opts.h || (fh * scale) / res));
@@ -215,8 +216,25 @@ function createEmptyDying() {
   };
 }
 
+function createEmptyCardUI() {
+  return {
+    active: false,
+    mode: 'shop',
+    title: '',
+    subtitle: '',
+    cards: [],
+    selectedIdx: 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: -1,
+    refillRect: null,
+  };
+}
+
 S.state = 'START';
-// START | PLAYING | AUTO_MOVE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
+// START | PLAYING | AUTO_MOVE | FORK_CHOICE | SHOP | BOSS_INTRO | BOSS_FIGHT | BOSS_OUTRO | DYING | GAMEOVER
+S.cardUI = createEmptyCardUI();
 S.selectedTrait = 'guardian';
 S.bestFloor = 0;
 try { S.bestFloor = parseInt(localStorage.getItem('step_breaker_v91_best') || '0', 10) || 0; } catch (e) {}
@@ -360,13 +378,6 @@ function makeEnemy(kind, hp) {
 
 function getActiveStepY() {
   return VIEW.isPC ? VIEWPORT_CFG.pcStepY : (VIEWPORT_CFG.mobileStepY || STEP_Y);
-}
-
-function getWorldZoom() {
-  if (VIEW.isPC) return VIEWPORT_CFG.pcZoom || 1.5;
-  // 세로 모드가 폴드·세로 태블릿에서 폭 360→600으로 넓어지면 도사·계단이 상대적으로 작아지지 않게 줌도 완만히 키움 (√ 비례, 최대 1.4배)
-  const widen = Math.min(1.4, Math.max(1, Math.sqrt(W / 360)));
-  return (VIEWPORT_CFG.mobileZoom || 1.5) * widen;
 }
 
 function createStair(idx) {
@@ -567,6 +578,7 @@ function startGame() {
   S.gameOverLockout = 0;
   S.dying = createEmptyDying();
   S.bulletImpacts = [];
+  S.cardUI = createEmptyCardUI();
   S.breakCount = 0;
   S.breakSets = 0;
   S.nextBreakFloor = BREAK_CFG.firstFloor;
@@ -634,6 +646,7 @@ function triggerManualLightningDash() {
   SFX.thunder();
   vibrate(HAPTIC_CFG.heavy);
   flashBorder(PAL.goldHi, 0.30);
+  PixelFX.lightningStrike(S.player.x, S.player.y - 6, S.player.y - 280);
   Lighting.addFlash(S.player.x, S.player.y - 18, 175, 2.0, 'cool', 0.08, true);
   PixelFX.burst(S.player.x, S.player.y - 16, 18, [PAL.white, PAL.goldHi, PAL.cyanMid], -2.2);
   PixelFX.ring(S.player.x, S.player.y - 16, 64, [PAL.white, PAL.goldHi]);
@@ -670,7 +683,7 @@ function performRaymanAttack(targetStair, dx) {
   S.player.dir = dx;
   S.hitStopTimer = 0.07;
   S.cam.punchX = dx * 4; S.cam.punchY = -2; S.cam.shake = 5;
-  S.player.lungeX = dx * 9;
+  S.player.lungeX = dx * 6;
 
   // 비피버 일반 타격: 공격력 스킬과 무관하게 항상 1HIT씩만 정상 차감 (1타 격파는 피버 한정)
   e.hp -= NORMAL_STAIR_HIT;
@@ -808,31 +821,13 @@ function handleStepInput(dx) {
   const curStair = S.stairs[S.floor];
   const nextStair = S.stairs[S.floor + 1];
 
-  // Fork Stair
+  // Fork Stair (50·150·250F 갈림길 단청 선택 카드 UI 오픈)
   if (nextStair.type === 'fork') {
     if (curStair && curStair.type === 'crumble' && S.crumbleTimer > 0) {
       S.gold += Math.round(15 * getGoldMult());
     }
     S.crumbleTimer = 0; S.showNextArrowHighlight = false; S.landingInputGrace = 0; S.landingTimerGrace = 0;
-    S.player.dir = dx;
-    if (dx === -1) {
-      nextStair.chosen = 'safe';
-      reanchorAfterFork(nextStair.index, nextStair.leftX);
-      S.timeGauge = Math.min(100, S.timeGauge + 35);
-      S.forkSafeFloors = 6;
-      SFX.hourglass();
-      PixelFX.text(nextStair.x, nextStair.y - 34, '💚 안전 +35% TIME', PAL.mintMid, true);
-    } else {
-      nextStair.chosen = 'risk';
-      reanchorAfterFork(nextStair.index, nextStair.rightX);
-      const fg = Math.round(80 * getGoldMult());
-      S.gold += fg;
-      S.feverGauge = Math.min(100, S.feverGauge + 35);
-      S.forkRiskFloors = 6;
-      SFX.ko();
-      PixelFX.text(nextStair.x, nextStair.y - 34, `💰 위험 +${fg}G`, PAL.goldHi, true);
-    }
-    advanceOneStep(nextStair, true);
+    openForkChoice(nextStair, dx === -1 ? 0 : 1);
     return;
   }
 
@@ -1087,43 +1082,223 @@ function updateShopRefillUI() {
   }
 }
 
+function openForkChoice(forkStair, initialIdx = 0) {
+  clearPendingDir();
+  S.state = 'FORK_CHOICE';
+  shopOverlay.classList.add('hidden');
+  startOverlay.classList.add('hidden');
+  gameOverOverlay.classList.add('hidden');
+
+  const fg = Math.round(80 * getGoldMult());
+  const floorLabel = forkStair ? forkStair.index : (S.floor + 1);
+  const defs = [
+    {
+      id: 'safe',
+      frame: 'plum',
+      iconId: 'safe',
+      keyHint: '◀ [1]',
+      grade: '안전',
+      gradeTone: 'safe',
+      title: '안전 길',
+      statText: '+35% TIME',
+      desc: '시간 게이지를 즉시 회복하고 6칸 동안 붕괴·금 간 계단 없음',
+      subBadge: '6칸 함정 면제',
+    },
+    {
+      id: 'risk',
+      frame: 'crane',
+      iconId: 'risk',
+      keyHint: '▶ [2]',
+      grade: '특수',
+      gradeTone: 'risk',
+      title: '위험 길',
+      statText: `+${fg}G · 피버+35%`,
+      desc: '대량 골드와 피버 충전 대신 6칸 동안 시간 감소 1.35배 가속',
+      subBadge: '고위험 · 고보상',
+    },
+  ];
+  const layout = computeCardUILayout('fork', defs.length);
+  const cards = defs.map((def, i) => {
+    const sl = layout.slots[i];
+    const startY = sl.y + 92;
+    return {
+      ...def,
+      x: sl.x,
+      y: startY,
+      prevX: sl.x,
+      prevY: startY,
+      targetX: sl.x,
+      targetY: sl.y,
+      w: sl.w,
+      h: sl.h,
+      flip: 0,
+      revealDelay: 0.06 + i * 0.12,
+    };
+  });
+
+  S.cardUI = {
+    active: true,
+    mode: 'fork',
+    title: `${floorLabel}F 갈림길 선택`,
+    subtitle: 'FORK CHOICE // TIME PAUSED',
+    cards,
+    selectedIdx: initialIdx === 1 ? 1 : 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: forkStair ? forkStair.index : -1,
+    refillRect: null,
+  };
+  requestInterpSnap();
+  updateLightningButtonUI();
+}
+
 function openShop() {
   clearPendingDir();
-  S.state = 'SHOP'; S.shopRefillUsed = false;
-  document.getElementById('shopTitle').textContent = S.isBossShop ? `👑 보스 격파 보상 상점 (${S.floor}F)` : `${S.floor}층 안전 지대`;
+  S.state = 'SHOP';
+  S.shopRefillUsed = false;
+  shopOverlay.classList.add('hidden');
+  startOverlay.classList.add('hidden');
+  gameOverOverlay.classList.add('hidden');
   updateShopRefillUI();
 
   const pool = SKILL_POOL.slice().sort(() => Math.random() - 0.5);
   S.currentShopOffers = pool.slice(0, 3);
-  const cardsEl = document.getElementById('shopCards');
-  cardsEl.innerHTML = '';
 
-  S.currentShopOffers.forEach((sk, idx) => {
+  const layout = computeCardUILayout('shop', S.currentShopOffers.length);
+  const cards = S.currentShopOffers.map((sk, idx) => {
     const curLv = sk.id === 'shield' ? S.shieldStacks : S.builds[sk.id];
     const lvText = sk.id === 'shield' ? `${curLv}→${curLv + 2}스택` : `Lv.${curLv}→${curLv + 1}`;
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'shop-card';
-    btn.innerHTML = `
-      <div class="shop-icon">${sk.icon}</div>
-      <div style="flex:1;">
-        <div class="shop-card-title"><span>[${idx + 1}] ${sk.name}</span><span class="mono" style="color:#ffd952;">${lvText}</span></div>
-        <div class="shop-card-desc">${sk.desc(curLv)}</div>
-      </div>
-    `;
-    btn.addEventListener('click', () => pickSkill(sk.id));
-    cardsEl.appendChild(btn);
+    // 보스 처치 보상 상점(isBossShop)에서는 3번 슬롯을 적금 학 희귀·특수 카드로 승격
+    const isRare = S.isBossShop && idx === 2;
+    const sl = layout.slots[idx];
+    const startY = sl.y + 92;
+    return {
+      id: sk.id,
+      frame: isRare ? 'crane' : 'plum',
+      iconId: sk.id,
+      keyHint: `[${idx + 1}]`,
+      grade: isRare ? '희귀' : '일반',
+      gradeTone: isRare ? 'rare' : 'normal',
+      title: sk.name,
+      statText: lvText,
+      desc: sk.desc(curLv),
+      subBadge: isRare ? '특전 +25G · 시간+35%' : '획득 시 시간 +25%',
+      isRareBonus: isRare,
+      x: sl.x,
+      y: startY,
+      prevX: sl.x,
+      prevY: startY,
+      targetX: sl.x,
+      targetY: sl.y,
+      w: sl.w,
+      h: sl.h,
+      flip: 0,
+      revealDelay: 0.06 + idx * 0.11,
+    };
   });
-  shopOverlay.classList.remove('hidden');
+
+  S.cardUI = {
+    active: true,
+    mode: 'shop',
+    title: S.isBossShop ? `보스 격파 상점 (${S.floor}F)` : `${S.floor}F 안전 지대`,
+    subtitle: S.isBossShop ? 'BOSS REWARD // TIME PAUSED' : 'SAFE ZONE // TIME PAUSED',
+    cards,
+    selectedIdx: S.isBossShop ? 2 : 0,
+    pickedIdx: -1,
+    confirmTimer: 0,
+    elapsed: 0,
+    forkStairIdx: -1,
+    refillRect: layout.refillRect,
+  };
+  requestInterpSnap();
   updateLightningButtonUI();
 }
 
-function pickSkill(id) {
+function buyShopRefill() {
+  if (S.state !== 'SHOP' || S.shopRefillUsed || S.gold < 50) return false;
+  ensureAudio();
+  S.gold -= 50;
+  S.timeGauge = Math.min(100, S.timeGauge + 40);
+  S.shopRefillUsed = true;
+  SFX.hourglass();
+  updateShopRefillUI();
+  updatePanel();
+  return true;
+}
+
+function selectCardUIIndex(idx) {
+  const ui = S.cardUI;
+  if (!ui || !ui.active || ui.pickedIdx >= 0) return false;
+  if (idx < 0 || idx >= ui.cards.length) return false;
+  ensureAudio();
+  ui.selectedIdx = idx;
+  ui.pickedIdx = idx;
+  ui.confirmTimer = 0.20;
+  const c = ui.cards[idx];
+  c.flip = 1; // 아직 뒤집히는 중이면 즉시 앞면 공개
+  SFX.hourglass();
+  vibrate(HAPTIC_CFG.light);
+  PixelFX.burst(c.x + c.w / 2, c.y + c.h / 2, 14, [PAL.goldBright, PAL.goldMid, PAL.flash, PAL.redBright], -1.4);
+  return true;
+}
+
+function confirmCardUIChoice(picked) {
+  const ui = S.cardUI;
+  if (!ui || !ui.active || !picked) return;
+  if (ui.mode === 'fork') {
+    const forkStair = ui.forkStairIdx >= 0 ? S.stairs[ui.forkStairIdx] : null;
+    S.cardUI = createEmptyCardUI();
+    S.state = 'PLAYING';
+    if (forkStair && !forkStair.chosen) {
+      if (picked.id === 'safe') {
+        S.player.dir = -1;
+        forkStair.chosen = 'safe';
+        reanchorAfterFork(forkStair.index, forkStair.leftX);
+        S.timeGauge = Math.min(100, S.timeGauge + 35);
+        S.forkSafeFloors = 6;
+        SFX.hourglass();
+        PixelFX.text(forkStair.x, forkStair.y - 34, '안전 +35% TIME', PAL.greenBright, true);
+      } else {
+        S.player.dir = 1;
+        forkStair.chosen = 'risk';
+        reanchorAfterFork(forkStair.index, forkStair.rightX);
+        const fg = Math.round(80 * getGoldMult());
+        S.gold += fg;
+        S.feverGauge = Math.min(100, S.feverGauge + 35);
+        S.forkRiskFloors = 6;
+        SFX.ko();
+        PixelFX.text(forkStair.x, forkStair.y - 34, `위험 +${fg}G`, PAL.goldBright, true);
+      }
+      advanceOneStep(forkStair, true);
+    }
+    S.landingTimerGrace = 0.30;
+    S.landingInputGrace = 0.15;
+    S.showNextArrowHighlight = true;
+    requestInterpSnap();
+    updatePanel();
+    return;
+  }
+  pickSkill(picked.id, !!picked.isRareBonus);
+}
+
+function pickSkill(id, rareBonus = false) {
   if (S.state !== 'SHOP') return;
   if (id === 'shield') { S.shieldStacks += 2; S.builds.shieldUpgrade++; S.hadShield = true; }
   else S.builds[id]++;
-  S.timeGauge = Math.min(100, S.timeGauge + 25);
+  if (rareBonus) {
+    S.gold += Math.round(25 * getGoldMult());
+    S.timeGauge = Math.min(100, S.timeGauge + 35);
+  } else {
+    S.timeGauge = Math.min(100, S.timeGauge + 25);
+  }
+  S.cardUI = createEmptyCardUI();
   shopOverlay.classList.add('hidden');
   S.state = 'PLAYING';
+  S.landingTimerGrace = 0.30;
+  S.landingInputGrace = 0.15;
+  S.showNextArrowHighlight = true;
+  requestInterpSnap();
   updatePanel();
 }
 
@@ -1250,26 +1425,25 @@ function updateFixed(dt) {
         S.player.x += dy.vx;
         S.player.y += dy.vy;
         if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
-        const zoom = getWorldZoom();
-        const bounceRelY = Math.round((H * 0.24) / zoom);
-        const dustRelY = Math.round((H * 0.31) / zoom);
+        const bounceRelY = Math.round(H * 0.24);
+        const dustRelY = Math.round(H * 0.31);
         if (!dy.bounced && (S.player.y - S.cam.y) >= bounceRelY && dy.vy > 0) {
           dy.bounced = true;
           S.player.y = S.cam.y + bounceRelY;
-          dy.vy = -8.4;
+          dy.vy = -9.4;
           dy.vx = -dy.vx * 0.72;
           dy.rotDir = -dy.rotDir;
           S.cam.shake = 7;
           SFX.deathBoing();
           vibrate(HAPTIC_CFG.impact);
-          PixelFX.burst(S.player.x, S.player.y - 4, 16, [PAL.flash, PAL.hanji, PAL.goldBright], -2.6);
+          PixelFX.burst(S.player.x, S.player.y - 4, 16, [PAL.white, PAL.stairTop, PAL.goldHi], -2.6);
           PixelFX.smoke(S.player.x - 10, S.player.y - 4);
           PixelFX.smoke(S.player.x + 10, S.player.y - 4);
-          PixelFX.text(S.player.x, S.player.y - 26, '으악!', PAL.goldBright, true);
+          PixelFX.text(S.player.x, S.player.y - 26, '으악!', PAL.goldHi, true);
         } else if (dy.bounced && !dy.bottomDustDone && (S.player.y - S.cam.y) >= dustRelY && dy.vy > 0) {
           dy.bottomDustDone = true;
           SFX.deathLand();
-          PixelFX.burst(S.player.x, S.cam.y + bounceRelY + 14, 14, [PAL.flash, PAL.hanji, PAL.blueBright], -2.4);
+          PixelFX.burst(S.player.x, S.cam.y + bounceRelY + 14, 14, [PAL.white, PAL.stairTop, PAL.cyanMid], -2.4);
           PixelFX.smoke(S.player.x, S.cam.y + bounceRelY + 12);
         }
       }
@@ -1280,8 +1454,7 @@ function updateFixed(dt) {
         S.player.x += dy.vx;
         S.player.y += dy.vy;
         if (S.tickCount % 3 === 0) dy.rot = (dy.rot + (dy.rotDir > 0 ? 1 : 3)) & 3;
-        const zoom = getWorldZoom();
-        const wallLimit = Math.max(48, Math.round((W / 2) / zoom) - 20);
+        const wallLimit = W / 2 - 22;
         const relX = S.player.x - S.cam.x;
         if (relX <= -wallLimit && dy.vx < 0) {
           S.player.x = S.cam.x - wallLimit;
@@ -1374,6 +1547,8 @@ function updateFixed(dt) {
           PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
           Lighting.addFlash(target.x, target.y - minionY(14), 135, 1.9, 'cool', 0.08, true);
           grantEnemyKORewards(k, target.x, target.y, target.dirFromPrev, wasHeavy);
+        } else if (S.autoMove.stepIdx % 3 === 0) {
+          PixelFX.lightningStrike(target.x, target.y - 4, target.y - 240);
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
@@ -1415,7 +1590,9 @@ function updateFixed(dt) {
     if (S.feverStaggerTimer > 0) S.feverStaggerTimer = Math.max(0, S.feverStaggerTimer - dt);
 
     // 번개 게이지 100% READY 시 캐릭터 주변 간헐적 전기 스파크 파티클 (노랑/흰색/시안 PAL)
-    // (READY 스파크 파티클은 pixelfx electrified 아우라로 대체 — LightningDashFX.updateAura)
+    if (S.lightningGauge >= LIGHTNING_CFG.chargeMax && S.tickCount % 5 === 0) {
+      PixelFX.spark(S.player.x, S.player.y);
+    }
 
     if (S.feverTimer > 0) {
       S.crackedTimer = 0;
@@ -1450,6 +1627,10 @@ function updateFixed(dt) {
       S.feverTimer = Math.max(0, S.feverTimer - dt);
       if (S.feverTimer === 0) restoreUnreachedMeltedEnemies();
     }
+  } else if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+    updateCardUI(dt, confirmCardUIChoice);
+    PixelFX.update();
+    return;
   } else {
     return;
   }
@@ -1480,35 +1661,32 @@ function updateFixed(dt) {
 // 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (32-COLOR PAL)
 // =====================================================================
 function drawFeverBackdrop() {
-  // 피버 전용 어두운 석간주 톤 풀블리드 + 전폭 수직 픽셀 속도선 (32색 PAL · 배경 < 계단 < 플레이어 명도 분리 유지)
+  // 피버 전용 어두운 크림슨 톤 + 수직 픽셀 속도선 (명도 분리 유지: 배경 < 계단 < 플레이어)
   const isPC = VIEW.isPC;
-  rect(0, 0, W, H, PAL.ink);
-  const midY = Math.round(H * 0.42);
-  rect(0, midY, W, H - midY, PAL.night);
-  rect(0, H - (isPC ? 148 : Math.round(H * 0.36)), W, isPC ? 148 : Math.round(H * 0.36), PAL.redDark);
-  const farH = isPC ? 94 : Math.round(H * 0.22);
-  const farStep = 96;
+  rect(0, 0, W, H, PAL.void);
+  rect(0, H - (isPC ? 150 : Math.round(H * 0.34)), W, isPC ? 90 : Math.round(H * 0.20), PAL.trapBot);
+  const farH = isPC ? 96 : Math.round(H * 0.22);
+  const farStep = 108;
   const farSpan = Math.ceil((W + farStep * 2) / farStep) * farStep;
   const farOffset = ((Math.floor(-S.cam.x * 0.14) % farSpan) + farSpan) % farSpan;
   for (let x = 0; x < farSpan; x += farStep) {
     const bx = ((x + farOffset) % farSpan) - farStep;
-    rect(bx, H - farH, 68, farH, PAL.woodDark);
+    rect(bx, H - farH, 72, farH, PAL.woodDark);
   }
-  const lineCols = [PAL.redBright, PAL.goldMid, PAL.redMid];
-  const lineCount = isPC ? 14 : 10;
-  for (let i = 0; i < lineCount; i++) {
-    const sx = Math.round(((i + 0.5) / lineCount) * W);
+  const lineCols = [PAL.flameMid, PAL.goldMid, PAL.trapMid];
+  const speedXs = [14, 30, 48, 66, 84, W - 86, W - 68, W - 50, W - 32, W - 16];
+  for (let i = 0; i < speedXs.length; i++) {
     const sy = ((i * 97 + S.tickCount * 14) % (H + 96)) - 64;
     const sh = 28 + (i % 3) * 12;
-    rect(sx, sy, 2, sh, lineCols[(i + (S.tickCount >> 2)) % lineCols.length]);
+    rect(speedXs[i], sy, 2, sh, lineCols[(i + (S.tickCount >> 2)) % lineCols.length]);
   }
 }
 
 function drawFeverFrame() {
   if (S.feverTimer <= 0) return;
-  const cols = [PAL.goldBright, PAL.goldMid, PAL.redBright, PAL.redMid];
+  const cols = [PAL.goldHi, PAL.goldMid, PAL.flameMid, PAL.trapMid];
   const outer = cols[(S.tickCount >> 2) % cols.length];
-  const inner = (S.tickCount >> 2) % 2 === 0 ? PAL.goldBright : PAL.flash;
+  const inner = (S.tickCount >> 2) % 2 === 0 ? PAL.goldHi : PAL.white;
   // 굵은 6px 외곽 + 2px 밝은 내곽 픽셀 점멸 프레임
   rect(0, 0, W, 6, outer); rect(0, H - 6, W, 6, outer);
   rect(0, 0, 6, H, outer); rect(W - 6, 0, 6, H, outer);
@@ -1526,15 +1704,15 @@ function drawFeverBanner() {
   const bx = Math.round((W - bw) / 2);
   const by = VIEW.hudTop + (VIEW.isPC ? 50 : 92);
   const bh = VIEW.isPC ? 20 : 24;
-  rect(bx - 3, by - 3, bw + 6, bh + 6, PAL.ink);
-  rect(bx, by, bw, bh, pulse ? PAL.redBright : PAL.redMid);
-  rect(bx + 2, by + 2, bw - 4, 2, pulse ? PAL.flash : PAL.goldBright);
+  rect(bx - 3, by - 3, bw + 6, bh + 6, PAL.void);
+  rect(bx, by, bw, bh, pulse ? PAL.flameMid : PAL.trapMid);
+  rect(bx + 2, by + 2, bw - 4, 2, pulse ? PAL.white : PAL.goldHi);
   rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
-  ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
   ctx.textAlign = 'center';
-  ctx.fillStyle = PAL.ink;
+  ctx.fillStyle = PAL.void;
   ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
-  ctx.fillStyle = pulse ? PAL.flash : PAL.goldBright;
+  ctx.fillStyle = pulse ? PAL.white : PAL.goldHi;
   ctx.fillText(`🔥 FEVER!! ${S.feverTimer.toFixed(1)}s`, W / 2, by + (VIEW.isPC ? 14 : 17));
 }
 
@@ -1543,21 +1721,21 @@ function drawShieldShards(ox, oy) {
     const sx = Math.round(ox + sh.x), sy = Math.round(oy + sh.y);
     const w = sh.rot % 2 === 0 ? 10 : 6;
     const h = sh.rot % 2 === 0 ? 6 : 10;
-    rect(sx - w / 2 - 1, sy - h / 2 - 1, w + 2, h + 2, PAL.ink);
+    rect(sx - w / 2 - 1, sy - h / 2 - 1, w + 2, h + 2, PAL.void);
     rect(sx - w / 2, sy - h / 2, w, h, sh.col);
-    rect(sx - 1, sy - 1, 2, 2, PAL.flash);
+    rect(sx - 1, sy - 1, 2, 2, PAL.white);
   });
 }
 
-function drawLightningBolt(ox, oy, topYOverride) {
+function drawLightningBolt(ox, oy) {
   if (S.lightningBolt.timer <= 0) return;
   const tx = Math.round(ox + S.lightningBolt.x);
   const ty = Math.round(oy + S.lightningBolt.y);
   const segs = S.lightningBolt.offsets;
-  const topY = topYOverride !== undefined ? topYOverride : (VIEW.hudTop + (VIEW.isPC ? 44 : 62));
+  const topY = VIEW.hudTop + (VIEW.isPC ? 44 : 62);
   const stepY = (ty - topY) / segs.length;
   const flash = S.tickCount % 4 < 2;
-  const midCol = flash ? PAL.goldBright : PAL.blueBright;
+  const midCol = flash ? PAL.goldHi : PAL.cyanMid;
   let prevX = tx + segs[0];
   let prevY = topY;
   for (let i = 0; i < segs.length; i++) {
@@ -1566,13 +1744,13 @@ function drawLightningBolt(ox, oy, topYOverride) {
     const minX = Math.min(prevX, nx);
     const spanX = Math.abs(nx - prevX) + 10;
     // 수평 꺾임 연결 + 수직 굵은 지그재그 본체
-    rect(minX - 6, prevY - 5, spanX + 2, 10, PAL.ink);
+    rect(minX - 6, prevY - 5, spanX + 2, 10, PAL.void);
     rect(minX - 4, prevY - 3, spanX - 2, 6, midCol);
-    rect(minX - 2, prevY - 1, spanX - 6, 2, PAL.flash);
+    rect(minX - 2, prevY - 1, spanX - 6, 2, PAL.white);
     const segH = Math.max(4, ny - prevY + 4);
-    rect(nx - 6, prevY, 12, segH, PAL.ink);
+    rect(nx - 6, prevY, 12, segH, PAL.void);
     rect(nx - 4, prevY, 8, segH, midCol);
-    rect(nx - 2, prevY, 4, segH, PAL.flash);
+    rect(nx - 2, prevY, 4, segH, PAL.white);
     prevX = nx; prevY = ny;
   }
 }
@@ -1606,7 +1784,7 @@ function drawShieldHUD() {
     const bx = breaking ? 34 : 12;
     rect(bx, baseY, 64, 14, PAL.void);
     rect(bx + 1, baseY + 1, 62, 12, breaking ? (blink ? PAL.trapMid : PAL.flameMid) : PAL.bgDark);
-    ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
+    ctx.font = "bold 9px 'Galmuri7', monospace";
     ctx.textAlign = 'left';
     ctx.fillStyle = breaking ? PAL.white : PAL.stairMid;
     ctx.fillText(breaking ? '🛡️0 소진!' : '🛡️0 소진', bx + 5, baseY + 10);
@@ -1718,78 +1896,79 @@ function drawBossCarpetConnector(prev, cur, ox, oy) {
   const sx = Math.round(ox + cur.x);
   const sy = Math.round(oy + cur.y);
   // 직전 보스 계단(px, py)에서 현재 계단(sx, sy)까지 단차를 잇는 연속 픽셀 레드카펫 + 금색 사이드 라인
-  const slices = 9;
+  const slices = 8;
   for (let k = 0; k <= slices; k++) {
     const t = k / slices;
     const rx = Math.round(sx + (px - sx) * t);
     const ry = Math.round(sy + 4 + (py - sy) * t);
-    rect(rx - 22, ry, 44, 5, PAL.ink);
-    rect(rx - 20, ry, 40, 4, PAL.redDark);
-    rect(rx - 14, ry, 28, 4, PAL.redMid);
-    rect(rx - 20, ry, 2, 4, PAL.goldMid);
-    rect(rx - 18, ry, 2, 4, PAL.goldDark);
-    rect(rx + 18, ry, 2, 4, PAL.goldMid);
-    rect(rx + 16, ry, 2, 4, PAL.goldDark);
+    // 외곽선 + #8f173c 바탕 + #ff3b6b 중앙 카펫 면 + 좌우 #ffd952/#c9881a 금색 사이드 라인
+    rect(rx - 19, ry, 38, 5, PAL.void);
+    rect(rx - 17, ry, 34, 4, PAL.trapBot);
+    rect(rx - 11, ry, 22, 4, PAL.trapMid);
+    rect(rx - 17, ry, 2, 4, PAL.goldMid);
+    rect(rx - 15, ry, 2, 4, PAL.goldBot);
+    rect(rx + 15, ry, 2, 4, PAL.goldMid);
+    rect(rx + 13, ry, 2, 4, PAL.goldBot);
   }
 }
 
 function drawBossCarpetStair(s, ox, oy, isNext) {
   const sx = Math.round(ox + s.x);
   const sy = Math.round(oy + s.y);
-  const hw = Math.floor(STAIR_W / 2);
-  const sh = STAIR_H;
   const isBossGate = s.index > 0 && s.index % BOSS_INTERVAL === 0;
   const prev = s.index > 0 ? S.stairs[s.index - 1] : null;
   const isFirstCarpet = !prev || prev.type !== 'boss_carpet';
 
   // 어두운 철제 프레임 + 리벳 브래킷 (좌우 가장자리)
-  rect(sx - hw - 3, sy - 2, STAIR_W + 6, sh + 5, isNext ? PAL.goldBright : PAL.ink);
-  rect(sx - hw - 1, sy, STAIR_W + 2, sh + 1, PAL.night);
-  rect(sx - hw - 1, sy + sh - 4, STAIR_W + 2, 5, PAL.ink);
-  rect(sx - hw - 1, sy, 5, sh + 1, PAL.blueDark);
-  rect(sx + hw - 4, sy, 5, sh + 1, PAL.blueDark);
-  rect(sx - hw, sy + 2, 3, 3, PAL.stoneLight);
-  rect(sx + hw - 3, sy + 2, 3, 3, PAL.stoneLight);
-  rect(sx - hw, sy + sh - 4, 3, 3, PAL.stoneLight);
-  rect(sx + hw - 3, sy + sh - 4, 3, 3, PAL.stoneLight);
+  rect(sx - 25, sy - 2, 50, 19, isNext ? PAL.goldHi : PAL.void);
+  rect(sx - 23, sy, 46, 15, PAL.bgDark);
+  rect(sx - 23, sy + 10, 46, 5, PAL.void);
+  rect(sx - 23, sy, 5, 15, PAL.bgMid);
+  rect(sx + 18, sy, 5, 15, PAL.bgMid);
+  rect(sx - 22, sy + 2, 3, 3, PAL.steelMid);
+  rect(sx + 19, sy + 2, 3, 3, PAL.steelMid);
+  rect(sx - 22, sy + 10, 3, 3, PAL.steelMid);
+  rect(sx + 19, sy + 10, 3, 3, PAL.steelMid);
 
-  // 연속 레드카펫 상판 (석간주 바탕 + 주홍 중앙 + 금색 테두리)
-  const cw = STAIR_W - 10;
-  const chw = Math.floor(cw / 2);
-  rect(sx - chw, sy - 1, cw, sh, PAL.redDark);
-  rect(sx - chw + 6, sy - 1, cw - 12, sh - 2, PAL.redMid);
-  rect(sx - chw, sy - 1, 2, sh, PAL.goldMid);
-  rect(sx - chw + 2, sy - 1, 2, sh, PAL.goldDark);
-  rect(sx + chw - 2, sy - 1, 2, sh, PAL.goldMid);
-  rect(sx + chw - 4, sy - 1, 2, sh, PAL.goldDark);
+  // 연속 레드카펫 상판 (#8f173c 바탕 + 중앙 #ff3b6b 카펫 면 + 좌우 #ffd952/#c9881a 금색 테두리)
+  rect(sx - 18, sy - 1, 36, 14, PAL.trapBot);
+  rect(sx - 12, sy - 1, 24, 12, PAL.trapMid);
+  rect(sx - 18, sy - 1, 2, 14, PAL.goldMid);
+  rect(sx - 16, sy - 1, 2, 14, PAL.goldBot);
+  rect(sx + 16, sy - 1, 2, 14, PAL.goldMid);
+  rect(sx + 14, sy - 1, 2, 14, PAL.goldBot);
   // 계단 모서리 하이라이트 라인 (단차 입체감)
-  rect(sx - chw + 4, sy, cw - 8, 2, PAL.redMid);
-  rect(sx - chw + 2, sy + sh - 5, cw - 4, 2, PAL.redDark);
+  rect(sx - 14, sy, 28, 2, PAL.trapMid);
+  rect(sx - 16, sy + 9, 32, 2, PAL.trapBot);
   if (isFirstCarpet) {
-    rect(sx - chw, sy + sh - 3, cw, 2, PAL.goldMid);
-    rect(sx - chw + 2, sy + sh - 1, cw - 4, 2, PAL.goldDark);
+    // 레드카펫 시작단 금색 끝단 트림
+    rect(sx - 18, sy + 11, 36, 2, PAL.goldMid);
+    rect(sx - 16, sy + 13, 32, 2, PAL.goldBot);
   }
 
   // 보스 층 도달 마지막 발판: 금색 술(Tassel) 픽셀 디테일로 보스 입구 강조
   if (isBossGate) {
     const twinkle = (S.tickCount >> 3) % 2 === 0;
-    rect(sx - chw, sy - 3, cw, 3, PAL.goldMid);
-    rect(sx - chw + 2, sy - 2, cw - 4, 1, twinkle ? PAL.goldBright : PAL.goldDark);
-    rect(sx - chw, sy + sh - 4, cw, 2, PAL.goldMid);
-    for (let tx = -18; tx <= 18; tx += 6) {
-      const tipCol = ((tx + (twinkle ? 6 : 0)) % 12 === 0) ? PAL.goldBright : PAL.goldMid;
-      rect(sx + tx - 1, sy + sh - 2, 3, 6, PAL.ink);
-      rect(sx + tx - 1, sy + sh - 2, 2, 2, PAL.goldDark);
-      rect(sx + tx - 1, sy + sh, 2, 3, tipCol);
+    // 상단·하단 왕실 금색 테두리 바
+    rect(sx - 18, sy - 3, 36, 3, PAL.goldMid);
+    rect(sx - 16, sy - 2, 32, 1, twinkle ? PAL.goldHi : PAL.goldBot);
+    rect(sx - 18, sy + 10, 36, 2, PAL.goldMid);
+    // 앞쪽 금색 술(Tassel) 7가닥 픽셀 장식
+    for (let tx = -15; tx <= 15; tx += 5) {
+      const tipCol = ((tx + (twinkle ? 5 : 0)) % 10 === 0) ? PAL.goldHi : PAL.goldMid;
+      rect(sx + tx - 1, sy + 12, 3, 6, PAL.void);
+      rect(sx + tx - 1, sy + 12, 2, 2, PAL.goldBot);
+      rect(sx + tx - 1, sy + 14, 2, 3, tipCol);
     }
-    rect(sx - chw - 2, sy - 4, 4, 4, PAL.goldBright);
-    rect(sx + chw - 2, sy - 4, 4, 4, PAL.goldBright);
+    // 좌우 입구 모서리 큰 금색 술 장식
+    rect(sx - 20, sy - 4, 4, 4, PAL.goldHi);
+    rect(sx + 16, sy - 4, 4, 4, PAL.goldHi);
   }
 
   if (s.index === S.targetFlagFloor) {
-    rect(sx + hw - 4, sy - 28, 2, 28, PAL.flash);
-    rect(sx + hw - 2, sy - 28, 22, 12, PAL.redMid);
-    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright;
+    rect(sx + 18, sy - 28, 2, 28, PAL.white);
+    rect(sx + 20, sy - 28, 22, 12, PAL.trapMid);
+    ctx.font = "bold 10px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi;
     ctx.fillText(S.bestFloor > 0 ? `👑 BEST ${S.targetFlagFloor}F` : `👑 GOAL ${S.targetFlagFloor}F`, sx, sy - 33);
   }
   if (isNext) {
@@ -1797,9 +1976,9 @@ function drawBossCarpetStair(s, ox, oy, isNext) {
     const ay = sy - 8;
     if (S.showNextArrowHighlight) {
       rect(sx - 14, ay - 18, 28, 20, PAL.goldMid);
-      ctx.font = "14px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.ink; ctx.fillText(arrow, sx, ay - 3);
+      ctx.font = "bold 14px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.void; ctx.fillText(arrow, sx, ay - 3);
     } else {
-      ctx.font = "12px 'SBEmoji12', 'DazelDS15', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldBright; ctx.fillText(arrow, sx, ay);
+      ctx.font = "bold 12px 'Galmuri11', monospace"; ctx.textAlign = 'center'; ctx.fillStyle = PAL.goldHi; ctx.fillText(arrow, sx, ay);
     }
   }
 }
@@ -1817,7 +1996,7 @@ function drawBossCountdownBanner() {
   rect(bx, by, bw, bh, blink ? PAL.trapMid : PAL.trapBot);
   rect(bx + 2, by + 2, bw - 4, 2, blink ? PAL.white : PAL.goldHi);
   rect(bx + 2, by + bh - 4, bw - 4, 2, PAL.goldMid);
-  ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = VIEW.isPC ? "900 11px 'Galmuri11', monospace" : "900 13px 'Galmuri11', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
   ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2 + 1, by + (VIEW.isPC ? 15 : 18));
@@ -1838,7 +2017,7 @@ function drawBreakLetterItem(s, ox, oy) {
   rect(bx - 7, by - 7, 3, 14, PAL.goldHi);
   rect(bx - 6, by - 6, 2, 2, gleam ? PAL.white : PAL.goldHi);
   rect(bx + 5, by + 5, 2, 2, gleam ? PAL.goldHi : PAL.white);
-  ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = "900 11px 'Galmuri11', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = PAL.void;
   ctx.fillText(s.breakLetter, bx + 1, by + 4);
@@ -1862,14 +2041,14 @@ function drawBreakHUD() {
       rect(sx, baseY, slotW, slotH, flashAll ? PAL.goldHi : PAL.goldMid);
       rect(sx, baseY, slotW, 2, PAL.white);
       rect(sx, baseY, 2, 2, PAL.white);
-      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
+      ctx.font = VIEW.isPC ? "900 9px 'Galmuri7', monospace" : "900 10px 'Galmuri11', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.void;
       ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
     } else {
       rect(sx, baseY, slotW, slotH, PAL.bgMid);
       rect(sx, baseY, slotW, 2, PAL.bgLight);
-      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
+      ctx.font = VIEW.isPC ? "bold 9px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
       ctx.textAlign = 'center';
       ctx.fillStyle = PAL.stairMid;
       ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
@@ -1878,14 +2057,13 @@ function drawBreakHUD() {
 }
 
 function drawPCKeyGuide() {
-  // PC 모드에서도 하단 DOM 조작 버튼(◀ · ⚡ · ▶)이 항상 보이므로 캔버스 키 가이드는 그리지 않음 (버튼에 키 안내 포함)
-  if (!VIEW.isPC || VIEWPORT_CFG.pcCanvasKeyGuide !== true) return;
+  if (!VIEW.isPC) return;
   const y = H - 20;
   // 좌하단: 초소형 키보드 이동/공격 가이드
   rect(8, y, 108, 14, PAL.void);
   rect(9, y + 1, 106, 12, PAL.bgDark);
   rect(10, y + 2, 104, 1, PAL.bgLight);
-  ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = "bold 8px 'Galmuri7', monospace";
   ctx.textAlign = 'left';
   ctx.fillStyle = PAL.stoneLight;
   ctx.fillText('◀/▶ · A/D  STEP', 14, y + 10);
@@ -1906,7 +2084,7 @@ function drawPCKeyGuide() {
     rect(bx + 1, y + 1, fw, 12, PAL.bgMid);
     rect(bx + 1, y + 1, fw, 2, PAL.cyanMid);
   }
-  ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = "bold 8px 'Galmuri7', monospace";
   ctx.textAlign = 'center';
   ctx.fillStyle = ready ? PAL.void : PAL.hanji;
   ctx.fillText(ready ? '⚡ READY [SPACE/SHIFT]' : `⚡ ${pct}% [SPACE/SHIFT]`, bx + bw / 2, y + 10);
@@ -1914,46 +2092,43 @@ function drawPCKeyGuide() {
 
 function render() {
   resetRenderTransform();
+  if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+    renderCardUI();
+    PixelFX.render(0, 0);
+    return;
+  }
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
   if (S.feverTimer > 0) drawFeverBackdrop();
   else drawBackground();
 
-  // PC(480×360): 상단 77% 지점 · 모바일(360×H): 하단 27% 지점 고정 + 1.5배 카메라 줌 (save/translate/scale/restore만 사용)
-  const zoom = getWorldZoom();
-  const anchorRatio = VIEW.isPC ? VIEWPORT_CFG.pcPlayerAnchorY : (1 - VIEWPORT_CFG.playerBottomRatio);
-  const anchorX = Math.round(W / 2);
-  const anchorY = Math.round(H * anchorRatio);
-  const shakeX = S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0;
-  const shakeY = S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0;
-  const ox = Math.round(-S.cam.x + S.cam.punchX + shakeX);
-  const oy = Math.round(-S.cam.y + S.cam.punchY + shakeY);
-  const hudBottomScreen = VIEW.hudTop + (VIEW.isPC ? 44 : 62);
-  const worldTopY = Math.round((hudBottomScreen - anchorY) / zoom);
+  // PC(480×360): 상단 74% 지점(하단 ~26%) 고정 · 모바일(360×H): 하단 33% 지점(상단 67%) 고정
+  const anchorY = VIEW.isPC ? VIEWPORT_CFG.pcPlayerAnchorY : (1 - VIEWPORT_CFG.playerBottomRatio);
+  const ox = Math.round(W / 2 - S.cam.x + S.cam.punchX + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
+  const oy = Math.round(H * anchorY - S.cam.y + S.cam.punchY + (S.cam.shake > 0 ? (Math.random() - 0.5) * S.cam.shake : 0));
 
-  // 실시간 2D 점광원 수집 시작 (확대된 계단 간격·발판 폭에 맞춰 worldLightScale 적용)
-  Lighting.beginFrame(VIEWPORT_CFG.worldLightScale || 1.25);
+  // 실시간 2D 점광원 수집 시작 (광원 1: 던전 횃불은 0패스에서 자동 등록, 광원 3: 번개/피버, 광원 4: 타격 섬광)
+  Lighting.beginFrame();
   if (S.state === 'AUTO_MOVE' || S.lightningBolt.timer > 0) {
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 185, 1.95, 'cool', 42);
+  } else if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
+    const pulse = ((S.tickCount >> 2) & 1) ? 0.85 : 0.55;
+    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 92, pulse, 'cool', 38);
   }
-  // (충전 완료 시 도사를 파랗게 물들이던 청색 점광원 펄스는 제거 — 충전 아우라는 pixelfx electrified 하나로 표현)
-  for (const a of LightningDashFX.lights()) {
-    Lighting.addLight(ox + a.x, oy + a.y - 18, 150, 1.7, 'cool', 42);
+  for (let bi = 0; bi < PixelFX.bolts.length; bi++) {
+    const bolt = PixelFX.bolts[bi];
+    Lighting.addLight(ox + bolt.x, oy + bolt.y - 18, 150, 1.7, 'cool', 42);
   }
   if (S.feverTimer > 0) {
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 175, 1.65, 'warm', 44);
   }
   Lighting.applyFlashes(ox, oy, true);
 
-  ctx.save();
-  ctx.translate(anchorX, anchorY);
-  ctx.scale(zoom, zoom);
-
   const isTele = S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax;
   const wSteps = getWarpSteps();
-  const minI = Math.max(0, S.floor - 10);
-  const maxI = Math.min(S.stairs.length - 1, S.floor + 24);
+  const minI = Math.max(0, S.floor - 12);
+  const maxI = Math.min(S.stairs.length - 1, S.floor + 28);
   // 0패스: 보스 층 도달 발판 뒤쪽 던전 아치 입구 & 횃불 (계단·플레이어를 가리지 않는 배경 레이어)
   for (let i = minI; i <= maxI; i++) {
     const st = S.stairs[i];
@@ -1987,23 +2162,20 @@ function render() {
     const ax = ox + img.x, ay = oy + img.y;
     if (img.kind === 'fever') {
       // 픽셀 불꽃 잔상 (팔레트 단계 교체, 알파 금지)
-      const outer = img.life > 8 ? PAL.redBright : PAL.redMid;
-      const core = img.life > 8 ? PAL.goldBright : (img.life > 4 ? PAL.goldMid : PAL.redBright);
+      const outer = img.life > 8 ? PAL.flameMid : PAL.trapMid;
+      const core = img.life > 8 ? PAL.goldHi : (img.life > 4 ? PAL.flameHi : PAL.flameMid);
       const h = img.life > 4 ? 28 : 18;
       rect(ax - 9, ay - h - 2, 18, h, outer);
       rect(ax - 5, ay - h + 4, 10, Math.max(6, h - 8), core);
-      rect(ax - 3, ay - h - 6, 6, 4, PAL.goldBright);
+      rect(ax - 3, ay - h - 6, 6, 4, PAL.goldHi);
     } else {
-      const col = img.life > 5 ? PAL.blueBright : PAL.goldMid;
+      const col = img.life > 5 ? PAL.cyanMid : PAL.goldMid;
       rect(ax - 8, ay - 30, 16, 28, col);
-      rect(ax - 4, ay - 26, 8, 20, PAL.flash);
+      rect(ax - 4, ay - 26, 8, 20, PAL.white);
     }
   });
-  const heroScale = VIEWPORT_CFG.heroScale || 1; // 도사는 계단보다 한 단계 크게 (발밑 기준 확대, 판정 좌표 불변)
-  LightningDashFX.drawAura(ox, oy, 'back', heroScale);
-  drawRaymanHero(ox + S.player.x, oy + S.player.y, heroScale);
-  LightningDashFX.drawAura(ox, oy, 'front', heroScale);
-  // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
+  drawRaymanHero(ox + S.player.x, oy + S.player.y);
+  drawLightningBolt(ox, oy);
   drawShieldShards(ox, oy);
   PixelFX.render(ox, oy);
   LightningDashFX.draw(ox, oy);
@@ -2024,14 +2196,14 @@ function render() {
   rect(12, tBarY, W - 24, tBarH, PAL.bgDark);
   rect(12, tBarY, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), tBarH, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
   if (S.feverTimer > 0) {
-    ctx.font = isPC ? "10px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
+    ctx.font = isPC ? "bold 8px 'Galmuri7', monospace" : "bold 10px 'Galmuri11', monospace";
     ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
     ctx.fillText('🔥 TIME FREEZE', W / 2, tBarY + (isPC ? 8 : 11));
   }
   rect(12, fBarY, W - 24, fBarH, PAL.bgDark);
   rect(12, fBarY, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), fBarH, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
 
-  ctx.font = isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
+  ctx.font = isPC ? "bold 11px 'Galmuri11', monospace" : "bold 13px 'Galmuri11', monospace";
   ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
   ctx.fillText(`${S.floor}F`, 12, textY);
   ctx.fillStyle = PAL.flameMid; ctx.fillText(`🥊${S.kickKOs}`, isPC ? 74 : 66, textY);
@@ -2092,12 +2264,43 @@ btnStart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 btnRestart.addEventListener('click', (e) => { e.preventDefault(); startGame(); });
 const launchBossTest = (type) => {
   if (typeof window !== 'undefined' && window.innerWidth <= 820 && balancePanel) balancePanel.classList.add('collapsed');
+  S.cardUI = createEmptyCardUI();
   startBossStage(type);
 };
 if (btnTestBoss0) btnTestBoss0.addEventListener('click', () => launchBossTest('gold_toad'));
 btnTestBoss1.addEventListener('click', () => launchBossTest('iron_giant'));
 btnTestBoss2.addEventListener('click', () => launchBossTest('slime_king'));
 btnTestBoss3.addEventListener('click', () => launchBossTest('bomb_lord'));
+
+if (btnTestForkCard) {
+  btnTestForkCard.addEventListener('click', () => {
+    ensureAudio();
+    if (balancePanel) balancePanel.classList.add('collapsed');
+    if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
+    // 50F 갈림길 계단까지 미리 생성해 74F에서 50F 갈림길 카드 UI를 즉시 시연
+    while (S.stairs.length <= FORK_OFFSET + 6) S.stairs.push(createStair(S.stairs.length));
+    S.floor = FORK_OFFSET - 1;
+    const cur = S.stairs[S.floor];
+    const forkStair = S.stairs[FORK_OFFSET];
+    if (cur && forkStair) {
+      forkStair.chosen = null;
+      S.player.x = cur.x; S.player.y = cur.y; S.cam.x = cur.x; S.cam.y = cur.y;
+      openForkChoice(forkStair, 0);
+    }
+  });
+}
+if (btnTestBossShop) {
+  btnTestBossShop.addEventListener('click', () => {
+    ensureAudio();
+    if (balancePanel) balancePanel.classList.add('collapsed');
+    if (S.state === 'START' || S.state === 'GAMEOVER') startGame();
+    S.floor = Math.max(S.floor, BOSS_INTERVAL);
+    S.gold = Math.max(S.gold, 120);
+    S.timeGauge = Math.min(S.timeGauge, 65);
+    S.isBossShop = true;
+    openShop();
+  });
+}
 
 function flushPendingDir() {
   const d = pendingDir;
@@ -2110,6 +2313,21 @@ function dispatchDirInput(dx, nowMs = (typeof performance !== 'undefined' ? perf
   ensureAudio();
   if (dx === -1) heldDirs.left = true;
   else if (dx === 1) heldDirs.right = true;
+
+  if (S.state === 'FORK_CHOICE') {
+    clearPendingDir();
+    selectCardUIIndex(dx === -1 ? 0 : 1);
+    return;
+  }
+  if (S.state === 'SHOP') {
+    clearPendingDir();
+    const len = S.cardUI.cards.length;
+    if (len > 0 && S.cardUI.pickedIdx < 0) {
+      S.cardUI.selectedIdx = (S.cardUI.selectedIdx + (dx < 0 ? len - 1 : 1)) % len;
+      SFX.step(2);
+    }
+    return;
+  }
 
   if (S.state === 'PLAYING' && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
     const oppHeld = (dx === -1 && heldDirs.right) || (dx === 1 && heldDirs.left);
@@ -2155,6 +2373,10 @@ if (btnLightning) {
     e.preventDefault();
     e.stopPropagation();
     if (S.state === 'DYING') { trySkipDying(); return; }
+    if (S.state === 'SHOP' || S.state === 'FORK_CHOICE') {
+      selectCardUIIndex(S.cardUI.selectedIdx);
+      return;
+    }
     if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return;
     btnLightning.classList.add('pressed');
     ensureAudio();
@@ -2164,6 +2386,36 @@ if (btnLightning) {
   btnLightning.addEventListener('pointerup', upLightning);
   btnLightning.addEventListener('pointerleave', upLightning);
   btnLightning.addEventListener('pointercancel', upLightning);
+}
+
+// 캔버스 논리 좌표 변환 및 단청 카드 UI 포인터 호버/터치 선택
+function clientToCanvasLogical(e) {
+  if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+  const r = canvas.getBoundingClientRect();
+  if (!r || r.width <= 0 || r.height <= 0) return null;
+  return {
+    x: ((e.clientX - r.left) / r.width) * W,
+    y: ((e.clientY - r.top) / r.height) * H,
+  };
+}
+if (canvas) {
+  canvas.addEventListener('pointermove', (e) => {
+    if ((S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') || S.cardUI.pickedIdx >= 0) return;
+    const pt = clientToCanvasLogical(e);
+    if (!pt) return;
+    const hit = hitTestCardUI(pt.x, pt.y);
+    if (hit && hit.kind === 'card') S.cardUI.selectedIdx = hit.index;
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (S.state !== 'SHOP' && S.state !== 'FORK_CHOICE') return;
+    const pt = clientToCanvasLogical(e);
+    if (!pt) return;
+    const hit = hitTestCardUI(pt.x, pt.y);
+    if (!hit) return;
+    e.preventDefault();
+    if (hit.kind === 'refill') buyShopRefill();
+    else if (hit.kind === 'card') selectCardUIIndex(hit.index);
+  });
 }
 
 // 사망 연출(DYING) 중 0.60초 이후 게임 화면 터치 시 즉시 게임오버 창으로 스킵
@@ -2193,10 +2445,27 @@ window.addEventListener('keydown', (e) => {
     if (S.gameOverLockout <= 0 && ['Space', 'Enter', 'KeyR', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyJ', 'KeyL'].includes(code)) startGame();
     return;
   }
+  if (S.state === 'FORK_CHOICE') {
+    if (code === 'Digit1' || code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') selectCardUIIndex(0);
+    else if (code === 'Digit2' || code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') selectCardUIIndex(1);
+    else if (code === 'Space' || code === 'Enter') selectCardUIIndex(S.cardUI.selectedIdx);
+    return;
+  }
   if (S.state === 'SHOP') {
-    if (code === 'Digit1' && S.currentShopOffers[0]) pickSkill(S.currentShopOffers[0].id);
-    else if (code === 'Digit2' && S.currentShopOffers[1]) pickSkill(S.currentShopOffers[1].id);
-    else if (code === 'Digit3' && S.currentShopOffers[2]) pickSkill(S.currentShopOffers[2].id);
+    if (code === 'Digit1' && S.cardUI.cards[0]) selectCardUIIndex(0);
+    else if (code === 'Digit2' && S.cardUI.cards[1]) selectCardUIIndex(1);
+    else if (code === 'Digit3' && S.cardUI.cards[2]) selectCardUIIndex(2);
+    else if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyJ') {
+      const len = S.cardUI.cards.length;
+      if (len > 0 && S.cardUI.pickedIdx < 0) S.cardUI.selectedIdx = (S.cardUI.selectedIdx + len - 1) % len;
+    } else if (code === 'ArrowRight' || code === 'KeyD' || code === 'KeyL') {
+      const len = S.cardUI.cards.length;
+      if (len > 0 && S.cardUI.pickedIdx < 0) S.cardUI.selectedIdx = (S.cardUI.selectedIdx + 1) % len;
+    } else if (code === 'Space' || code === 'Enter') {
+      selectCardUIIndex(S.cardUI.selectedIdx);
+    } else if (code === 'KeyR') {
+      buyShopRefill();
+    }
     return;
   }
   if (S.state === 'PLAYING' && (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && S.lightningGauge >= LIGHTNING_CFG.chargeMax) {
@@ -2224,11 +2493,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-btnShopRefill.addEventListener('click', () => {
-  if (S.state !== 'SHOP' || S.shopRefillUsed || S.gold < 50) return;
-  ensureAudio(); S.gold -= 50; S.timeGauge = Math.min(100, S.timeGauge + 40); S.shopRefillUsed = true;
-  SFX.hourglass(); updateShopRefillUI(); updatePanel();
-});
+btnShopRefill.addEventListener('click', () => { buyShopRefill(); });
 
 btnGrayscale.addEventListener('click', () => {
   const on = viewportWrap.classList.toggle('grayscale-on');
@@ -2292,6 +2557,9 @@ function forEachInterpObject(fn) {
   for (const pr of PixelFX.projectiles) fn(pr);
   for (const o of LightningDashFX.interpObjects()) fn(o);
   for (const o of BulletImpactFX.interpObjects()) fn(o);
+  if (S.cardUI && S.cardUI.active && S.cardUI.cards) {
+    for (const c of S.cardUI.cards) fn(c);
+  }
 }
 
 function captureInterpPrev() {
@@ -2339,7 +2607,6 @@ function loop(ts) {
 // 가로(PC 480×360 4:3 정수 배율) / 세로(모바일·태블릿 Flex Column 360×Adaptive H) 자동 전환 동기화
 // ---------------------------------------------------------------------
 let _panelAutoCollapsed = false;
-let _viewportModeInit = false;
 
 function readSafeAreaInsets() {
   let top = 0, bottom = 0;
@@ -2359,8 +2626,7 @@ function syncViewport() {
   const prevIsPC = VIEW.isPC;
   const winW = (typeof window !== 'undefined' && window.innerWidth) || 360;
   const winH = (typeof window !== 'undefined' && window.innerHeight) || 800;
-  const mode = detectViewportMode(winW, winH, _viewportModeInit ? VIEW.mode : null);
-  _viewportModeInit = true;
+  const mode = detectViewportMode(winW, winH);
   const isPC = mode === 'pc';
 
   try {
@@ -2407,8 +2673,7 @@ function syncViewport() {
     } catch (e) {}
 
     const estCanvasH = Math.max(200, availH - ctrlH);
-    // 세로 모드 논리 폭은 360~600 가변(palette.js computeMobileLogicalSize) → 캐비닛 최대 폭도 MOBILE_W_MAX:640 비율까지 허용
-    const maxPortraitW = Math.floor(estCanvasH * (MOBILE_W_MAX / MIN_H));
+    const maxPortraitW = Math.floor(estCanvasH * (VIEWPORT_CFG.logicalWidth / VIEWPORT_CFG.minHeight));
     if (cabinetEl && cabinetEl.style) {
       if (availW > maxPortraitW + 1) {
         const nextW = `${maxPortraitW}px`;
@@ -2448,7 +2713,10 @@ function syncViewport() {
       S.cam.y = cur.y;
     }
   }
-  if (res.w !== prevW || res.h !== prevH || prevIsPC !== res.isPC) requestInterpSnap();
+  if (res.w !== prevW || res.h !== prevH || prevIsPC !== res.isPC) {
+    if (S.cardUI && S.cardUI.active) syncCardUILayout(true);
+    requestInterpSnap();
+  }
   return res;
 }
 
@@ -2457,17 +2725,10 @@ try {
     syncViewport();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncViewport());
   };
-  // 리사이즈·회전·주소창 변화: 즉시 1회 + 다음 프레임 1회 + 레이아웃 안정 후(180ms) 1회 → 중간 크기로 찌그러진 채 남지 않게
-  let settleTimer = 0;
-  const scheduleSettled = () => {
-    scheduleSync();
-    if (settleTimer) clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => { settleTimer = 0; syncViewport(); }, 180);
-  };
-  window.addEventListener('resize', scheduleSettled);
-  window.addEventListener('orientationchange', scheduleSettled);
+  window.addEventListener('resize', () => { syncViewport(); });
+  window.addEventListener('orientationchange', scheduleSync);
   if (typeof window !== 'undefined' && window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
-    window.visualViewport.addEventListener('resize', scheduleSettled);
+    window.visualViewport.addEventListener('resize', () => { syncViewport(); });
   }
 } catch (e) {}
 
@@ -2488,6 +2749,7 @@ export {
   DYING_CFG,
   Lighting,
   Sprites,
+  buyShopRefill,
   requestInterpSnap,
   clearPendingDir,
   collectBreakLetter,
@@ -2500,13 +2762,14 @@ export {
   finalizeGameOver,
   flashBorder,
   gameOverOverlay,
-  getWorldZoom,
   handleStepInput,
   initSprites,
   notifyShieldBroken,
+  openForkChoice,
   openShop,
   releaseDirInput,
   render,
+  selectCardUIIndex,
   shopOverlay,
   showBanner,
   startGame,
