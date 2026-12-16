@@ -926,7 +926,7 @@ function advanceOneStep(stair, isFork) {
   S.crackedTimer = 0;
 
   if (S.feverTimer > 0) {
-    S.afterimages.push({ x: prevX, y: prevY, life: 12, kind: 'fever' });
+    // 피버 주인공 불붙음은 pixelfx burning (LightningDashFX.updateBurn/drawBurn)
     PixelFX.burst(prevX, prevY - 12, 4, [PAL.white, PAL.goldHi, PAL.flameMid, PAL.trapMid], -1.2);
   }
 
@@ -1595,30 +1595,6 @@ function updateFixed(dt) {
 // =====================================================================
 // 14B. FEVER / SHIELD / LIGHTNING PIXEL OVERLAY RENDERERS (32-COLOR PAL)
 // =====================================================================
-function drawFeverBackdrop() {
-  // 피버 전용 어두운 석간주 톤 풀블리드 + 전폭 수직 픽셀 속도선 (32색 PAL · 배경 < 계단 < 플레이어 명도 분리 유지)
-  const isPC = VIEW.isPC;
-  rect(0, 0, W, H, PAL.ink);
-  const midY = Math.round(H * 0.42);
-  rect(0, midY, W, H - midY, PAL.night);
-  rect(0, H - (isPC ? 148 : Math.round(H * 0.36)), W, isPC ? 148 : Math.round(H * 0.36), PAL.redDark);
-  const farH = isPC ? 94 : Math.round(H * 0.22);
-  const farStep = 96;
-  const farSpan = Math.ceil((W + farStep * 2) / farStep) * farStep;
-  const farOffset = ((Math.floor(-S.cam.x * 0.14) % farSpan) + farSpan) % farSpan;
-  for (let x = 0; x < farSpan; x += farStep) {
-    const bx = ((x + farOffset) % farSpan) - farStep;
-    rect(bx, H - farH, 68, farH, PAL.woodDark);
-  }
-  const lineCols = [PAL.redBright, PAL.goldMid, PAL.redMid];
-  const lineCount = isPC ? 14 : 10;
-  for (let i = 0; i < lineCount; i++) {
-    const sx = Math.round(((i + 0.5) / lineCount) * W);
-    const sy = ((i * 97 + S.tickCount * 14) % (H + 96)) - 64;
-    const sh = 28 + (i % 3) * 12;
-    rect(sx, sy, 2, sh, lineCols[(i + (S.tickCount >> 2)) % lineCols.length]);
-  }
-}
 
 function drawFeverFrame() {
   if (S.feverTimer <= 0) return;
@@ -2063,8 +2039,7 @@ function render() {
   if (S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO') {
     renderBossArena(); return;
   }
-  if (S.feverTimer > 0) drawFeverBackdrop();
-  else drawBackground();
+  drawBackground(); // 피버 동안은 하늘 색만 붉게 (drawBackground feverBg)
 
   // PC(480×360): 상단 77% 지점 · 모바일(360×H): 하단 27% 지점 고정 + 1.5배 카메라 줌 (save/translate/scale/restore만 사용)
   const zoom = getWorldZoom();
@@ -2131,23 +2106,15 @@ function render() {
   drawStairEnemies(S.stairs, minI, maxI, ox, oy, S.floor + 1);
   S.afterimages.forEach((img) => {
     const ax = ox + img.x, ay = oy + img.y;
-    if (img.kind === 'fever') {
-      // 픽셀 불꽃 잔상 (팔레트 단계 교체, 알파 금지)
-      const outer = img.life > 8 ? PAL.redBright : PAL.redMid;
-      const core = img.life > 8 ? PAL.goldBright : (img.life > 4 ? PAL.goldMid : PAL.redBright);
-      const h = img.life > 4 ? 28 : 18;
-      rect(ax - 9, ay - h - 2, 18, h, outer);
-      rect(ax - 5, ay - h + 4, 10, Math.max(6, h - 8), core);
-      rect(ax - 3, ay - h - 6, 6, 4, PAL.goldBright);
-    } else {
-      const col = img.life > 5 ? PAL.blueBright : PAL.goldMid;
-      rect(ax - 8, ay - 30, 16, 28, col);
-      rect(ax - 4, ay - 26, 8, 20, PAL.flash);
-    }
+    const col = img.life > 5 ? PAL.blueBright : PAL.goldMid;
+    rect(ax - 8, ay - 30, 16, 28, col);
+    rect(ax - 4, ay - 26, 8, 20, PAL.flash);
   });
   const heroScale = VIEWPORT_CFG.heroScale || 1; // 도사는 계단보다 한 단계 크게 (발밑 기준 확대, 판정 좌표 불변)
   LightningDashFX.drawAura(ox, oy, 'back', heroScale);
+  LightningDashFX.drawBurn(ox, oy, 'back', heroScale);
   drawRaymanHero(ox + S.player.x, oy + S.player.y, heroScale);
+  LightningDashFX.drawBurn(ox, oy, 'front', heroScale);
   LightningDashFX.drawAura(ox, oy, 'front', heroScale);
   // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
   drawShieldShards(ox, oy);
