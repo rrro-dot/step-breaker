@@ -1,6 +1,6 @@
 # AGENTS.md — 스텝 브레이커 에이전트 안내
 
-이 저장소에서 작업하는 모든 AI 에이전트(Claude, Gemini, Antigravity 등)는 작업 전에 **`RULES.md`를 처음부터 끝까지 읽고** 따를 것.
+이 저장소에서 작업하는 모든 AI 에이전트(Claude, Gemini, Antigravity, Muse 등)는 작업 전에 **`docs/HANDOFF.md`(현재 상태)와 `RULES.md`를 처음부터 끝까지 읽고** 따를 것.
 
 특히 자주 어긋나는 규칙:
 
