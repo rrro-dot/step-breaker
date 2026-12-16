@@ -617,6 +617,7 @@ function addLightningCharge(amount) {
 }
 
 function triggerManualLightningDash() {
+  if (S.paused) return false;
   if (S.state !== 'PLAYING' || S.lightningGauge < LIGHTNING_CFG.chargeMax) return false;
   clearPendingDir();
   S.lightningGauge = 0;
@@ -2192,6 +2193,7 @@ function flushPendingDir() {
 
 // ◀ + ▶ 동시 입력(80ms 이내) 우선 판정: 번개 돌진 발동 시 일반 이동 실수로 판정되지 않도록 분리
 function dispatchDirInput(dx, nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
+  if (S.paused) return; // 일시정지 중 방향 입력 무시 (heldDirs 오염 방지)
   ensureAudio();
   if (dx === -1) heldDirs.left = true;
   else if (dx === 1) heldDirs.right = true;
