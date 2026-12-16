@@ -1455,6 +1455,11 @@ function drawRaymanHero(sx, sy, scale = 1) {
   // 모션 시트는 발끝이 칸 바닥선에 맞춰져 있어 킥 들썩임·대기 흔들림을 그림 자체가 표현 (점프만 띄움)
   const yOff = isJump ? -7 : hasMotion ? 0 : isKick ? -4 : bob;
 
+  // 발밑 그림자: 야간 배경에서 접지·시인성 확보 (PAL 불투명, 점프 시 축소)
+  const shW = Math.round((isJump ? 22 : 34) * sc);
+  rect(cx - Math.round(shW / 2), cy + 1, shW, 3, PAL.void);
+  rect(cx - Math.round(shW / 2) + 4, cy + 2, Math.max(4, shW - 8), 1, PAL.goldDark);
+
   // 피버 주인공 불붙음은 pixelfx burning (drawBurn) — 기존 사각 박스 제거
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
