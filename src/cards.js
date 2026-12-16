@@ -5,11 +5,11 @@ import { H, PAL, VIEW, W, ctx, rect } from './palette.js';
 import { S } from './game.js';
 
 // =====================================================================
-// 1. TEXT WRAPPING & PIXEL ICON HELPERS (32-COLOR PAL · GALMURI FONTS)
+// 1. TEXT WRAPPING & PIXEL ICON HELPERS (32-COLOR PAL · 다젤DS15 + SBEmoji12 자체 호스팅 폰트)
 // =====================================================================
-function setFont(size, weight = 'bold') {
-  const family = size <= 9 ? "'Galmuri7', monospace" : "'Galmuri11', monospace";
-  ctx.font = `${weight} ${size}px ${family}`;
+function setFont(size, weight = 'bold') { // eslint-disable-line no-unused-vars
+  // 다젤DS15는 단일 굵기 픽셀 폰트라 weight는 쓰지 않음 (가짜 굵게 방지)
+  ctx.font = `${size}px 'SBEmoji12', 'DazelDS15', monospace`;
 }
 
 function wrapKoreanText(text, maxW, fontSize) {
