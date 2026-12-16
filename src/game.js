@@ -1632,13 +1632,29 @@ function drawLightningBolt(ox, oy, topYOverride) {
 function drawShieldHUD() {
   const baseY = VIEW.hudTop + (VIEW.isPC ? 50 : 74); // 일시정지 버튼 아래로
   const intact = Math.min(S.shieldStacks, 8);
+  // 방패 아이콘: 금테 + 청색 면(좌 밝음/우 어둠) + 중앙 금 다이아 문양, 행 단위 픽셀 실루엣
+  const shieldRows = [16, 18, 18, 18, 18, 18, 18, 18, 16, 14, 12, 9, 6, 3]; // 행별 폭 (상단 넓고 하단 뾰족)
   for (let i = 0; i < intact; i++) {
     const ix = 12 + i * 22;
-    rect(ix, baseY, 18, 16, PAL.void);
-    rect(ix + 3, baseY + 16, 12, 4, PAL.void);
-    rect(ix + 2, baseY + 2, 14, 13, PAL.cyanMid);
-    rect(ix + 5, baseY + 15, 8, 4, PAL.cyanMid);
-    rect(ix + 4, baseY + 4, 5, 4, PAL.white);
+    shieldRows.forEach((w, r) => {
+      const x0 = ix + Math.round((18 - w) / 2), y = baseY + r;
+      rect(x0, y, w, 1, PAL.void); // 외곽선
+      if (w >= 6) {
+        rect(x0 + 1, y, w - 2, 1, PAL.goldMid); // 금테
+        if (r >= 2 && w >= 10) {
+          const iw = w - 6, ix0 = x0 + 3;
+          rect(ix0, y, Math.ceil(iw / 2), 1, PAL.blueBright);
+          rect(ix0 + Math.ceil(iw / 2), y, Math.floor(iw / 2), 1, PAL.blueMid);
+        }
+      }
+    });
+    // 중앙 문양 (금 다이아 + 흰 코어) · 상단 하이라이트
+    rect(ix + 8, baseY + 4, 2, 2, PAL.goldBright);
+    rect(ix + 7, baseY + 6, 4, 2, PAL.goldBright);
+    rect(ix + 8, baseY + 8, 2, 2, PAL.goldBright);
+    rect(ix + 8, baseY + 6, 2, 2, PAL.white);
+    rect(ix + 3, baseY + 2, 4, 1, PAL.white);
+    rect(ix + 3, baseY + 3, 2, 1, PAL.white);
   }
   // 방금 깨진 방패 슬롯 파쇄 애니메이션
   if (S.shieldBreakTimer > 0 && S.shieldBreakSlot >= 0 && S.shieldBreakSlot < 8) {
