@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build_boss.py — 보스 원본(검은 배경 모션 시트)을 32색 PAL 보스 시트로 변환하는 공용 빌더.
 
-사용법: python3 tools/build_boss.py <toad|dokkaebi|imugi>
+사용법: python3 tools/build_boss.py --boss <toad|dokkaebi|sangun|imugi>
 
 공통 규격 (assets/raw/<boss>/):
   <boss>_idle.png        대기 1장
@@ -81,6 +81,21 @@ CONFIGS = {
             "guard": ("imugi_guard_seq.png", (500, 960), SIX),
             "hit": ("imugi_hit_seq.png", (430, 990), SIX),
             "ko": ("imugi_ko_seq.png", (500, 975), SIX),
+        },
+        "layout": [("idle", 0), ("hit", 0), ("hit", 1), ("hit", 2), ("hit", 5),
+                   ("attack", 0), ("attack", 2), ("guard", 1), ("guard", 3),
+                   ("ko", 0), ("ko", 2), ("ko", 4), ("ko", 5), ("attack", 5)],
+        "scale_ref": "guard",
+        "height_ratio": 0.92,
+        "norm_extra": {},
+    },
+    "sangun": {
+        "sources": {
+            "idle": ("sangun_idle.png", (200, 1900), None),
+            "attack": ("sangun_attack_seq.png", (430, 990), SIX),
+            "guard": ("sangun_guard_seq.png", (500, 960), SIX),
+            "hit": ("sangun_hit_seq.png", (430, 990), SIX),
+            "ko": ("sangun_ko_seq.png", (500, 975), SIX),
         },
         "layout": [("idle", 0), ("hit", 0), ("hit", 1), ("hit", 2), ("hit", 5),
                    ("attack", 0), ("attack", 2), ("guard", 1), ("guard", 3),
@@ -246,11 +261,17 @@ def build(boss: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in CONFIGS:
+    args = sys.argv[1:]
+    boss = None
+    if len(args) == 2 and args[0] == "--boss":
+        boss = args[1]
+    elif len(args) == 1 and not args[0].startswith("-"):
+        boss = args[0]  # 위치 인자도 허용
+    if boss not in CONFIGS:
         print(__doc__)
-        print("사용법: python3 tools/build_boss.py <" + "|".join(CONFIGS) + ">")
+        print("사용법: python3 tools/build_boss.py --boss <" + "|".join(CONFIGS) + ">")
         return 2
-    return build(sys.argv[1])
+    return build(boss)
 
 
 if __name__ == "__main__":
