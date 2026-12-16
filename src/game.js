@@ -185,6 +185,35 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
     return true;
   }
 
+  // 단색 실루엣 (피버 외곽선용): 프레임+색상별 캐시, 매 프레임 getImageData 없음
+  if (opts.silhouette) {
+    const key = `sil_${sheetKey}_${frameIdx}_${fw}x${fh}_${opts.silhouette}`;
+    let sil = Sprites.silhouetteCache && Sprites.silhouetteCache[key];
+    if (!sil) {
+      sil = document.createElement('canvas');
+      sil.width = fw; sil.height = fh;
+      const sctx = sil.getContext('2d');
+      sctx.imageSmoothingEnabled = false;
+      sctx.drawImage(entry.img, sx, sy, fw, fh, 0, 0, fw, fh);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = opts.silhouette;
+      sctx.fillRect(0, 0, fw, fh);
+      (Sprites.silhouetteCache ||= {})[key] = sil;
+    }
+    const sdx = Math.round(cx - dw / 2), sdy = Math.round(bottomY - dh);
+    ctx.imageSmoothingEnabled = false;
+    if (opts.flipX) {
+      ctx.save();
+      ctx.translate(sdx + dw, sdy);
+      ctx.scale(-1, 1);
+      ctx.drawImage(sil, 0, 0, dw, dh);
+      ctx.restore();
+    } else {
+      ctx.drawImage(sil, sdx, sdy, dw, dh);
+    }
+    return true;
+  }
+
   if (opts.lit !== false && sheetKey !== 'tiles') {
     const cacheKey = `sheet_${sheetKey}_${frameIdx}_${fw}x${fh}`;
     const baked = bakeSheetFrame(cacheKey, entry.img, sx, sy, fw, fh);
@@ -1964,7 +1993,6 @@ function render() {
   }
   if (S.feverTimer > 0) {
     Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 175, 1.65, 'warm', 44); // 가까워진 적이 금색으로 물드는 건 유지
-    Lighting.addLight(ox + S.player.x, oy + S.player.y - 22, 55, 2.2, 'cool', 44); // 주인공만 청백색 램프가 이겨서 적(금색)과 구분
   }
   Lighting.applyFlashes(ox, oy, true);
 
@@ -2012,9 +2040,7 @@ function render() {
   });
   const heroScale = VIEWPORT_CFG.heroScale || 1; // 도사는 계단보다 한 단계 크게 (발밑 기준 확대, 판정 좌표 불변)
   LightningDashFX.drawAura(ox, oy, 'back', heroScale);
-  LightningDashFX.drawBurn(ox, oy, 'back', heroScale);
   drawRaymanHero(ox + S.player.x, oy + S.player.y, heroScale);
-  LightningDashFX.drawBurn(ox, oy, 'front', heroScale);
   LightningDashFX.drawAura(ox, oy, 'front', heroScale);
   // (기존 지그재그 사각형 번개 drawLightningBolt는 pixelfx thunderclap/lightning-strike로 대체되어 그리지 않음)
   drawShieldShards(ox, oy);
