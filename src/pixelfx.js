@@ -612,7 +612,7 @@ const LightningDashFX = {
   },
   /** 고정 60Hz 로직 틱에서 호출 (PixelFX.update) */
   update() {
-    this.updateAura(S.state === 'PLAYING' && S.lightningGauge >= 100);
+    this.updateAura(S.state === 'PLAYING' && S.lightningGauge >= 100 && S.feverTimer <= 0); // 피버 burning과 겹치면 지저분 — 피버 우선, 충전 아우라는 피버 끝나면 복귀
     this.updateBurn(S.feverTimer > 0 && (S.state === 'PLAYING' || S.state === 'AUTO_MOVE'));
     const D = this.dash;
     if (D) {
