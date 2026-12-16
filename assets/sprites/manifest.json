@@ -129,30 +129,6 @@
       "frameW": 224,
       "frameH": 224,
       "res": 4
-    },
-    "boss_haetae": {
-      "src": "./assets/sprites/boss_haetae.png",
-      "cols": 1,
-      "rows": 1,
-      "frameW": 224,
-      "frameH": 224,
-      "res": 4
-    },
-    "boss_gumiho": {
-      "src": "./assets/sprites/boss_gumiho.png",
-      "cols": 1,
-      "rows": 1,
-      "frameW": 224,
-      "frameH": 224,
-      "res": 4
-    },
-    "boss_golden_toad": {
-      "src": "./assets/sprites/boss_golden_toad.png",
-      "cols": 1,
-      "rows": 1,
-      "frameW": 224,
-      "frameH": 224,
-      "res": 4
     }
   }
 }
