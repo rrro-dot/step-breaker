@@ -1472,7 +1472,19 @@ function drawRaymanHero(sx, sy, scale = 1) {
 
   // 주인공 6포즈 스프라이트 시트 우선 렌더링 (0:IDLE, 1:JUMP, 2:PUNCH, 3:KICK, 4:HIT, 5:DYING)
   const poseIdx = S.player.hitFlash > 0 ? 4 : isPunch ? 2 : isKick ? 3 : isJump ? 1 : 0;
-  const spriteOpts = sc !== 1 ? { flipX: d === -1, scale: sc } : { flipX: d === -1 };
+  // 피버 중 본체는 광원 제외(lit:false)해 원래 색 유지 — 금색 광원은 적·배경에만 적용, 본체는 외곽선만 점멸
+  const spriteOpts = { flipX: d === -1, ...(sc !== 1 ? { scale: sc } : {}), ...(S.feverTimer > 0 ? { lit: false } : {}) };
+  if (S.feverTimer > 0) spriteOpts.lit = false; // 피버 중 본체는 원래 색 (금색 광원 미적용, 외곽선만 점멸)
+  // 피버: 본체 발광 대신 1px 픽셀 외곽선만 점멸 (PAL 밝은 색 5프레임 간격 교대)
+  if (S.feverTimer > 0) {
+    const outlineCols = [PAL.goldBright, PAL.white, PAL.flameMid];
+    const oc = outlineCols[Math.floor(S.tickCount / 5) % outlineCols.length];
+    const sheet = hasMotion ? motion.sheet : 'hero';
+    const frame = hasMotion ? motion.frame : poseIdx;
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([dx, dy]) => {
+      drawSpriteFrame(sheet, frame, cx + dx, cy + yOff + 2 + dy, { ...spriteOpts, silhouette: oc });
+    });
+  }
   let drewSprite = (hasMotion && drawSpriteFrame(motion.sheet, motion.frame, cx, cy + yOff + 2, spriteOpts))
     || drawSpriteFrame('hero', poseIdx, cx, cy + yOff + 2, spriteOpts);
 
