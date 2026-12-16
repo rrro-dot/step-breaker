@@ -2130,27 +2130,57 @@ function render() {
   const isPC = VIEW.isPC;
   if (ht > 0) rect(0, 0, W, ht, PAL.void);
   const hudH = isPC ? 42 : 60;
-  rect(0, ht, W, hudH, PAL.void); rect(0, ht + hudH, W, 2, S.feverTimer > 0 ? PAL.goldMid : PAL.bgLight);
+  rect(0, ht, W, hudH, PAL.void);
+  // 하단 경계: 단청 띠 (교대 블록) — 피버 중엔 금·적 점멸
+  for (let x = 0, i = 0; x < W; x += 12, i++) {
+    const col = S.feverTimer > 0
+      ? ((i + (S.tickCount >> 3)) % 2 === 0 ? PAL.goldMid : PAL.redMid)
+      : (i % 2 === 0 ? PAL.bgLight : PAL.blueDark);
+    rect(x, ht + hudH, Math.min(12, W - x), 2, col);
+  }
 
   const tBarY = ht + (isPC ? 6 : 10), tBarH = isPC ? 10 : 14;
   const fBarY = ht + (isPC ? 18 : 28), fBarH = isPC ? 4 : 6;
   const textY = ht + (isPC ? 36 : 51);
-  rect(12, tBarY, W - 24, tBarH, PAL.bgDark);
-  rect(12, tBarY, Math.max(0, Math.round((S.timeGauge / 100) * (W - 24))), tBarH, S.feverTimer > 0 ? PAL.flameMid : S.timeGauge < 25 ? PAL.trapMid : PAL.goldMid);
+  const barW = W - 24;
+  const drawGauge = (y, h, ratio, col) => {
+    rect(11, y - 1, barW + 2, h + 2, PAL.stoneDark); // 프레임
+    rect(12, y, barW, h, PAL.bgDark);
+    const fillW = Math.max(0, Math.round(Math.min(1, ratio) * barW));
+    if (fillW > 0) {
+      rect(12, y, fillW, h, col);
+      rect(12, y, fillW, 2, PAL.white); // 상단 하이라이트
+    }
+    for (let q = 1; q < 4; q++) rect(12 + Math.round((barW * q) / 4), y, 1, h, PAL.void); // 25% 눈금
+  };
+  const timeCol = S.feverTimer > 0 ? PAL.flameMid
+    : S.timeGauge < 25 ? (S.tickCount % 12 < 6 ? PAL.trapMid : PAL.redBright)
+    : PAL.goldMid;
+  drawGauge(tBarY, tBarH, S.timeGauge / 100, timeCol);
   if (S.feverTimer > 0) {
-    ctx.font = isPC ? "10px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
-    ctx.textAlign = 'center'; ctx.fillStyle = PAL.white;
+    ctx.font = "10px 'SBEmoji12', 'DazelDS15', monospace";
+    ctx.textAlign = 'center'; ctx.fillStyle = PAL.void;
+    ctx.fillText('🔥 TIME FREEZE', W / 2 + 1, tBarY + (isPC ? 9 : 12));
+    ctx.fillStyle = PAL.white;
     ctx.fillText('🔥 TIME FREEZE', W / 2, tBarY + (isPC ? 8 : 11));
   }
-  rect(12, fBarY, W - 24, fBarH, PAL.bgDark);
-  rect(12, fBarY, Math.round(Math.min(1, S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100) * (W - 24)), fBarH, S.feverTimer > 0 ? PAL.goldHi : PAL.cyanMid);
+  const feverReady = S.feverTimer <= 0 && S.feverGauge >= 100;
+  drawGauge(fBarY, fBarH,
+    S.feverTimer > 0 ? S.feverTimer / FEVER_DURATION : S.feverGauge / 100,
+    S.feverTimer > 0 ? PAL.goldHi : feverReady ? (S.tickCount % 12 < 6 ? PAL.goldMid : PAL.cyanMid) : PAL.cyanMid);
 
   ctx.font = isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "13px 'SBEmoji12', 'DazelDS15', monospace";
-  ctx.textAlign = 'left'; ctx.fillStyle = PAL.white;
-  ctx.fillText(`${S.floor}F`, 12, textY);
-  ctx.fillStyle = PAL.flameMid; ctx.fillText(`🥊${S.kickKOs}`, isPC ? 74 : 66, textY);
-  ctx.textAlign = 'center'; ctx.fillStyle = PAL.stairTop; ctx.fillText(`${S.combo} COMBO`, W / 2 + (isPC ? 0 : 10), textY);
-  ctx.textAlign = 'right'; ctx.fillStyle = PAL.goldMid; ctx.fillText(`${S.gold}G`, W - 12, textY);
+  const hudText = (txt, x, col, align) => {
+    ctx.textAlign = align; ctx.fillStyle = PAL.ink;
+    ctx.fillText(txt, x + 1, textY + 1); // 그림자
+    ctx.fillStyle = col;
+    ctx.fillText(txt, x, textY);
+  };
+  hudText(`${S.floor}F`, 12, PAL.white, 'left');
+  hudText(`🥊${S.kickKOs}`, isPC ? 74 : 66, PAL.flameMid, 'left');
+  const comboCol = S.combo >= 50 ? PAL.goldHi : S.combo >= 30 ? PAL.goldMid : S.combo >= 10 ? PAL.cyanMid : PAL.stairTop;
+  hudText(`${S.combo} COMBO`, W / 2 + (isPC ? 0 : 10), comboCol, 'center');
+  hudText(`${S.gold}G`, W - 12, PAL.goldMid, 'right');
 
   drawShieldHUD();
   drawBreakHUD();
