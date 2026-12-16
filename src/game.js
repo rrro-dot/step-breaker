@@ -159,9 +159,10 @@ function drawSpriteFrame(sheetKey, frameIdx, cx, bottomY, opts = {}) {
   if (frameIdx < 0 || frameIdx >= total) return false;
 
   const fw = entry.frameW;
-  const fh = entry.frameH;
+  const cropTop = Math.min(entry.frameH - 1, Math.max(0, Math.round(Number(opts.cropTop) || 0))); // 시트 px 단위 상단 잘라내기 (청사초롱 끈 제거 등)
+  const fh = entry.frameH - cropTop;
   const sx = (frameIdx % entry.cols) * fw;
-  const sy = Math.floor(frameIdx / entry.cols) * fh;
+  const sy = Math.floor(frameIdx / entry.cols) * entry.frameH + cropTop;
 
   // 논리 크기 = 시트 픽셀 × scale ÷ res (res 2 시트는 720×1280 캔버스에 1:1 디바이스 픽셀로 찍힘)
   const scale = Math.max(1, Math.round(opts.scale || 1));

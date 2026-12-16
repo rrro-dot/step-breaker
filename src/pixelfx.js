@@ -1167,7 +1167,7 @@ function drawBackground() {
       }
       let bottom = H - (k * L.cell - shift) + (part === BG_P.MOUNTAIN ? 0 : (bgHash(k, seed + 5) - 0.5) * 30);
       if (part === BG_P.FIRE) bottom += Math.round(Math.sin(t * 0.05 + k) * 4);
-      drawSpriteFrame(sheetFor(part), part, Math.round(x), Math.round(bottom), { scale, flipX: flip, lit: false });
+      drawSpriteFrame(sheetFor(part), part, Math.round(x), Math.round(bottom), { scale, flipX: flip, lit: false, cropTop: part === BG_P.LANTERN ? 44 : 0 }); // 청사초롱은 떠다니는 배경 요소라 매달린 끈(상단 44px)을 잘라냄
     }
   });
 
