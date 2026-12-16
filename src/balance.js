@@ -236,15 +236,6 @@ const BOMB_LORD_CFG = {
 };
 
 // B-R-E-A-K 알파벳 수집 루프 상수 (일반 등반 구간 전용, 보스 경고·보스전 제외)
-const BREAK_CFG = {
-  letters: ['B', 'R', 'E', 'A', 'K'],
-  firstFloor: 10,
-  minInterval: 12,
-  maxInterval: 16,
-  letterGold: 20,
-  completeGold: 150,
-  completeFeverBonus: 55,
-};
 
 // 모바일 미세 햅틱 진동 설정 (ms)
 const HAPTIC_CFG = {
@@ -282,7 +273,6 @@ export {
   BOSS_CUTIN_DUR,
   BOSS_CYCLE,
   BOSS_INTERVAL,
-  BREAK_CFG,
   CRACKED_STAIR_CHANCE,
   CRACKED_STAIR_DURATION,
   CRACKED_STAIR_MIN_FLOOR,

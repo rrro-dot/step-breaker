@@ -3,7 +3,6 @@ import { H, MIN_H, MOBILE_W_MAX, PAL, VIEW, W, canvas, ctx, detectViewportMode, 
 import {
   BOSS_APPROACH_STEPS,
   BOSS_INTERVAL,
-  BREAK_CFG,
   CRACKED_STAIR_CHANCE,
   CRACKED_STAIR_DURATION,
   CRACKED_STAIR_MIN_FLOOR,
@@ -270,11 +269,6 @@ S.flagPassed = false;
 S.gameOverLockout = 0;
 S.dying = createEmptyDying();
 S.bulletImpacts = [];
-S.breakCount = 0;
-S.breakSets = 0;
-S.nextBreakFloor = BREAK_CFG.firstFloor;
-S.breakSpawnedIdx = 0;
-S.breakCompleteFlash = 0;
 
 S.builds = { lightning: 0, shieldUpgrade: 0, shockwave: 0, steelBoots: 0, vampKick: 0 };
 S.shieldStacks = 0;
@@ -392,7 +386,7 @@ function getWorldZoom() {
 }
 
 function createStair(idx) {
-  if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null };
+  if (idx === 0) return { index: 0, x: 0, y: 0, dirFromPrev: 1, type: 'normal', crack: 0, enemy: null, hourglass: false, pattern: null };
   const prev = S.stairs[idx - 1];
   const stepY = getActiveStepY();
 
@@ -401,7 +395,7 @@ function createStair(idx) {
     S.stairChunk = null;
     return {
       index: idx, x: prev.x - STEP_X, leftX: prev.x - STEP_X, rightX: prev.x + STEP_X,
-      y: prev.y - stepY, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null,
+      y: prev.y - stepY, dirFromPrev: -1, type: 'fork', chosen: null, crack: 0, enemy: null, hourglass: false, pattern: null,
     };
   }
 
@@ -414,7 +408,7 @@ function createStair(idx) {
     if (prev.x < -STEP_X * 3) dir = 1;
     return {
       index: idx, x: prev.x + dir * STEP_X, y: prev.y - stepY, dirFromPrev: dir,
-      type: 'boss_carpet', crack: 0, enemy: null, hourglass: false, breakLetter: null, pattern: null,
+      type: 'boss_carpet', crack: 0, enemy: null, hourglass: false, pattern: null,
     };
   }
 
@@ -522,16 +516,7 @@ function createStair(idx) {
   }
 
   // B-R-E-A-K 알파벳 스폰 (보스 5계단 전 경고 구간 및 보스전 중 제외)
-  let breakLetter = null;
-  const inBossState = S.state === 'BOSS_INTRO' || S.state === 'BOSS_FIGHT' || S.state === 'BOSS_OUTRO';
-  if (!inBossState && !isBossWarnFloor && !isShopFloor && !enemy && !hourglass && idx >= S.nextBreakFloor) {
-    breakLetter = BREAK_CFG.letters[S.breakSpawnedIdx];
-    S.breakSpawnedIdx = (S.breakSpawnedIdx + 1) % BREAK_CFG.letters.length;
-    const span = BREAK_CFG.maxInterval - BREAK_CFG.minInterval + 1;
-    S.nextBreakFloor = idx + BREAK_CFG.minInterval + Math.floor(Math.random() * span);
-  }
-
-  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - stepY, dirFromPrev: dir, type, crack: 0, collapsed: false, enemy, hourglass, breakLetter, pattern: patternKind };
+  return { index: idx, x: prev.x + dir * STEP_X, y: prev.y - stepY, dirFromPrev: dir, type, crack: 0, collapsed: false, enemy, hourglass, pattern: patternKind };
 }
 
 function ensureStairs() {
@@ -591,11 +576,6 @@ function startGame() {
   S.dying = createEmptyDying();
   S.bulletImpacts = [];
   S.cardUI = createEmptyCardUI();
-  S.breakCount = 0;
-  S.breakSets = 0;
-  S.nextBreakFloor = BREAK_CFG.firstFloor;
-  S.breakSpawnedIdx = 0;
-  S.breakCompleteFlash = 0;
   S.crumbleTimer = 0; S.crackedTimer = 0; S.landingInputGrace = 0; S.landingTimerGrace = 0; S.showNextArrowHighlight = false;
   boss.engagedGateFloor = 0;
   S.autoMove.remaining = 0; S.lightningFlashFrames = 0; S.lightningBolt = { timer: 0, x: 0, y: 0, offsets: [] }; S.afterimages = [];
@@ -978,7 +958,6 @@ function advanceOneStep(stair, isFork) {
   }
 
   // B-R-E-A-K 알파벳 수집
-  collectBreakLetter(stair);
 
   // Fever Gauge
   if (S.feverTimer <= 0) {
@@ -1028,54 +1007,6 @@ function advanceOneStep(stair, isFork) {
   updatePanel();
 }
 
-function collectBreakLetter(stair) {
-  if (!stair || !stair.breakLetter) return false;
-  const ch = stair.breakLetter;
-  stair.breakLetter = null;
-  const idx = S.breakCount;
-  S.breakCount++;
-  const letterG = Math.round(BREAK_CFG.letterGold * getGoldMult());
-  S.gold += letterG;
-  vibrate(HAPTIC_CFG.light);
-
-  if (S.breakCount >= BREAK_CFG.letters.length) {
-    S.breakCount = 0;
-    S.breakSets++;
-    S.breakCompleteFlash = 24;
-    const bonusG = Math.round(BREAK_CFG.completeGold * getGoldMult());
-    S.gold += bonusG;
-    SFX.breakComplete();
-    vibrate(HAPTIC_CFG.heavy);
-
-    let subText;
-    if (S.lightningGauge < LIGHTNING_CFG.chargeMax) {
-      S.lightningGauge = LIGHTNING_CFG.chargeMax;
-      S.lightningReadyNotified = true;
-      subText = `+${bonusG}G · ⚡ 번개 대시 100% 즉시 충전!`;
-    } else {
-      if (S.feverTimer <= 0) {
-        S.feverGauge = Math.min(100, S.feverGauge + BREAK_CFG.completeFeverBonus);
-        if (S.feverGauge >= 100) activateFever();
-      } else {
-        S.feverTimer = Math.min(6.0, S.feverTimer + 2.0);
-      }
-      subText = `+${bonusG}G · 🔥 피버 게이지 대폭 충전!`;
-    }
-    flashBorder(PAL.goldHi, 0.42);
-    S.cam.shake = 7;
-    PixelFX.ring(S.player.x, S.player.y - 16, 84, [PAL.white, PAL.goldHi]);
-    PixelFX.burst(S.player.x, S.player.y - 18, 22, [PAL.white, PAL.goldHi, PAL.goldMid, PAL.cyanMid], -2.6);
-    PixelFX.text(S.player.x, S.player.y - 46, '★ BREAK COMPLETE! ★', PAL.goldHi, true);
-    showBanner('★ BREAK COMPLETE! ★', subText, PAL.goldMid, PAL.void, 1.5);
-    updateLightningButtonUI();
-    return true;
-  }
-
-  SFX.breakLetter(idx);
-  PixelFX.burst(S.player.x, S.player.y - 14, 10, [PAL.white, PAL.goldHi, PAL.goldMid], -1.8);
-  PixelFX.text(S.player.x, S.player.y - 38, `[${ch}] +${letterG}G`, PAL.goldHi, true);
-  return true;
-}
 
 // =====================================================================
 // 12. SHOP & GAME OVER
@@ -1325,7 +1256,6 @@ function updateFixed(dt) {
   if (S.borderFlash.timer > 0) S.borderFlash.timer = Math.max(0, S.borderFlash.timer - dt);
   if (S.banner.timer > 0) S.banner.timer = Math.max(0, S.banner.timer - dt);
   if (S.shieldBreakTimer > 0) S.shieldBreakTimer = Math.max(0, S.shieldBreakTimer - dt);
-  if (S.breakCompleteFlash > 0) S.breakCompleteFlash--;
   if (S.state === 'DYING') S.dying.elapsed += dt;
   if (S.hitStopTimer > 0) {
     S.hitStopTimer = Math.max(0, S.hitStopTimer - dt);
@@ -1488,7 +1418,6 @@ function updateFixed(dt) {
         }
         S.afterimages.push({ x: S.player.x, y: S.player.y, life: 10, kind: 'lightning' });
         S.floor = target.index; S.player.x = target.x; S.player.y = target.y; S.player.dir = target.dirFromPrev;
-        collectBreakLetter(target);
         requestInterpSnap(); // 번개 돌진 한 칸 이동
         SFX.step(S.combo + S.autoMove.stepIdx);
         S.autoMove.stepIdx++; S.autoMove.remaining--;
@@ -1942,58 +1871,6 @@ function drawBossCountdownBanner() {
   ctx.fillText(`⚠ BOSS IN ${rem}`, W / 2, by + (VIEW.isPC ? 14 : 17));
 }
 
-function drawBreakLetterItem(s, ox, oy) {
-  if (!s.breakLetter) return;
-  const bob = Math.round(Math.sin(S.tickCount * 0.14 + s.index) * 2);
-  const bx = Math.round(ox + s.x);
-  const by = Math.round(oy + s.y - 18 + bob);
-  const gleam = (S.tickCount >> 3) % 2 === 0;
-  // PAL 골드/밝은 노랑/흰색 픽셀 배지
-  rect(bx - 9, by - 9, 18, 18, PAL.void);
-  rect(bx - 7, by - 7, 14, 14, PAL.goldMid);
-  rect(bx - 7, by - 7, 14, 3, PAL.goldHi);
-  rect(bx - 7, by - 7, 3, 14, PAL.goldHi);
-  rect(bx - 6, by - 6, 2, 2, gleam ? PAL.white : PAL.goldHi);
-  rect(bx + 5, by + 5, 2, 2, gleam ? PAL.goldHi : PAL.white);
-  ctx.font = "11px 'SBEmoji12', 'DazelDS15', monospace";
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PAL.void;
-  ctx.fillText(s.breakLetter, bx + 1, by + 4);
-  ctx.fillStyle = PAL.white;
-  ctx.fillText(s.breakLetter, bx, by + 3);
-}
-
-function drawBreakHUD() {
-  const letters = BREAK_CFG.letters;
-  const slotW = VIEW.isPC ? 14 : 16, slotH = VIEW.isPC ? 14 : 16, gap = 2;
-  const totalW = letters.length * slotW + (letters.length - 1) * gap;
-  const startX = W - 12 - totalW;
-  const baseY = VIEW.hudTop + (VIEW.isPC ? 47 : 65);
-  const flashAll = S.breakCompleteFlash > 0 && (S.tickCount % 6 < 3);
-
-  for (let i = 0; i < letters.length; i++) {
-    const sx = startX + i * (slotW + gap);
-    const lit = flashAll || i < S.breakCount;
-    rect(sx - 1, baseY - 1, slotW + 2, slotH + 2, PAL.void);
-    if (lit) {
-      rect(sx, baseY, slotW, slotH, flashAll ? PAL.goldHi : PAL.goldMid);
-      rect(sx, baseY, slotW, 2, PAL.white);
-      rect(sx, baseY, 2, 2, PAL.white);
-      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
-      ctx.textAlign = 'center';
-      ctx.fillStyle = PAL.void;
-      ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
-    } else {
-      rect(sx, baseY, slotW, slotH, PAL.bgMid);
-      rect(sx, baseY, slotW, 2, PAL.bgLight);
-      ctx.font = VIEW.isPC ? "11px 'SBEmoji12', 'DazelDS15', monospace" : "10px 'SBEmoji12', 'DazelDS15', monospace";
-      ctx.textAlign = 'center';
-      ctx.fillStyle = PAL.stairMid;
-      ctx.fillText(letters[i], sx + slotW / 2, baseY + (VIEW.isPC ? 10 : 12));
-    }
-  }
-}
-
 function drawPCKeyGuide() {
   // PC 모드에서도 하단 DOM 조작 버튼(◀ · ⚡ · ▶)이 항상 보이므로 캔버스 키 가이드는 그리지 않음 (버튼에 키 안내 포함)
   if (!VIEW.isPC || VIEWPORT_CFG.pcCanvasKeyGuide !== true) return;
@@ -2101,7 +1978,6 @@ function render() {
     } else {
       drawStair(st, ox, oy, i === S.floor + 1, isTele && i > S.floor && i <= S.floor + wSteps);
     }
-    if (st.breakLetter) drawBreakLetterItem(st, ox, oy);
   }
   // 3패스: 졸개 (1.5배 · 위 계단부터 아래로 = 화면 아래 졸개가 앞)
   drawStairEnemies(S.stairs, minI, maxI, ox, oy, S.floor + 1);
@@ -2183,7 +2059,6 @@ function render() {
   hudText(`${S.gold}G`, W - 12, PAL.goldMid, 'right');
 
   drawShieldHUD();
-  drawBreakHUD();
   drawFeverBanner();
   drawFeverEntrySplash();
   drawBossCountdownBanner();
@@ -2726,10 +2601,8 @@ export {
   buyShopRefill,
   requestInterpSnap,
   clearPendingDir,
-  collectBreakLetter,
   dispatchDirInput,
   drawBossDungeonArch,
-  drawBreakHUD,
   drawFeverFrame,
   drawShieldShards,
   drawSpriteFrame,

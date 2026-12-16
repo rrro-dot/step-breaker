@@ -109,19 +109,8 @@ const SFX = {
     tone(150, 'triangle', 0.13, 0.15, 42);
     tone(95, 'sawtooth', 0.09, 0.10, 38);
   },
-  breakLetter(idx = 0) {
-    const base = 880 + Math.max(0, Math.min(4, idx)) * 110;
-    tone(base, 'square', 0.055, 0.085, base * 1.15);
-    setTimeout(() => tone(base * 1.5, 'triangle', 0.08, 0.08, base * 1.65), 42);
-  },
-  breakComplete() {
-    [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => {
-      setTimeout(() => {
-        tone(f, 'square', 0.09, 0.09, f * 1.03);
-        if (i >= 3) tone(f * 0.5, 'triangle', 0.11, 0.07);
-      }, i * 48);
-    });
-  },
+
+
   crack() {
     tone(520, 'square', 0.04, 0.095, 210);
     setTimeout(() => tone(310, 'sawtooth', 0.05, 0.085, 130), 28);
