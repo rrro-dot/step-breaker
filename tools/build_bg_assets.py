@@ -49,6 +49,9 @@ def to_pal(rgb: np.ndarray, pal: np.ndarray) -> np.ndarray:
 def quantize_rgba(img: Image.Image, size: tuple[int, int], pal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """프리멀티플라이드 BOX 축소 → 알파 이진화 → PAL 인덱스."""
     small = img.convert('RGBa').resize(size, Image.Resampling.BOX).convert('RGBA')
+    # 약한 언샤프 마스크: 양자화 전 기와·창살 윤곽 복원 (뭉개짐 방지)
+    from PIL import ImageFilter
+    small = small.filter(ImageFilter.UnsharpMask(radius=1.2, percent=60, threshold=2))
     a = np.array(small)
     alpha = a[..., 3] >= 128
     idx = to_pal(a[..., :3], pal)
