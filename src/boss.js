@@ -35,7 +35,7 @@ function getBossLayout() {
   const cutinH = isPC ? 88 : 112;
   const cutinY = Math.round(hudBottom + arenaSpan * 0.44 - cutinH / 2);
   const speedScale = Math.max(0.55, (zoneY - spawnY) / 143); // PC/모바일 높이 변화에도 불구슬 반응 시간 일정 유지
-  const heroScale = isPC ? 1.2 : 1.45;
+  const heroScale = 1; // 1:1 도트 밀도
   const bossSize = isPC ? 116 : 136;
   const lightScale = isPC ? 1.15 : 1.28;
   return {

@@ -1187,7 +1187,7 @@ function drawBackground() {
 
   // 공중 파츠 레이어 (층 높이에 따라 전폭 풀블리드 무한 스폰 · 1.5배 줌 전경에 맞춰 파츠 스케일 상향)
   const t = S.tickCount;
-  const partBaseScale = isPC ? 1.15 : 1.25;
+  const partBaseScale = 1; // bg_parts 160px res2 = 논리 80px 1:1
   zone.layers.forEach((L, li) => {
     const sheetFor = (part) => (L.dim || (part !== BG_P.FIRE && part !== BG_P.LANTERN) ? 'bg_parts_dim' : 'bg_parts'); // 광원(도깨비불·초롱)만 원색
     const scale = (L.scale || 1) * partBaseScale;
@@ -1222,7 +1222,7 @@ function drawBackground() {
   });
 
   // 0층 바닥 (한옥 마을): 좌우 여유 풀블리드 채움 + 시작 시 하단 풍성하게 노출 후 등반에 따라 자연스럽게 하강
-  const groundW = Math.max(W + 96, isPC ? 576 : 480);
+  const groundW = 480; // bg_ground 960px res2 = 논리 480px 1:1 고정
   const groundH = Math.round(groundW * (632 / 960));
   const groundDrop = rise * 0.45 + (isPC ? 84 : 28);
   if (groundDrop < groundH + 40) {
