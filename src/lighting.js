@@ -579,24 +579,29 @@ function drawLitSprite(baked, cx, bottomY, opts = {}) {
     const nxSign = flipX ? -1 : 1;
     const nySign = flipY ? -1 : 1;
 
-    for (let y = 0; y < bh; y++) {
+    // 2x2 블록 단위 셰이딩 (시트 res 2~4라 논리 픽셀 손실 없음, 연산 1/4)
+    for (let y = 0; y < bh; y += 2) {
       const sy = flipY ? bh - 1 - y : y;
       const srcRow = sy * bw;
       const dstRow = y * bw;
       const wy = dy + (y + 0.5) * stepY;
 
-      for (let x = 0; x < bw; x++) {
+      for (let x = 0; x < bw; x += 2) {
         const sx = flipX ? bw - 1 - x : x;
         const srcP = srcRow + sx;
         const idx = indices[srcP];
 
         if (idx === TRANSPARENT) {
           u32[dstRow + x] = 0;
+          if (x + 1 < bw) u32[dstRow + x + 1] = 0;
+          if (y + 1 < bh) { u32[dstRow + bw + x] = 0; if (x + 1 < bw) u32[dstRow + bw + x + 1] = 0; }
           continue;
         }
         // 외곽선(#0f0c1d)은 라이팅에서 제외해 실루엣 선명도 유지
         if (idx === OUTLINE_IDX) {
           u32[dstRow + x] = outlineU32;
+          if (x + 1 < bw) u32[dstRow + x + 1] = outlineU32;
+          if (y + 1 < bh) { u32[dstRow + bw + x] = outlineU32; if (x + 1 < bw) u32[dstRow + bw + x + 1] = outlineU32; }
           continue;
         }
 
@@ -646,7 +651,10 @@ function drawLitSprite(baked, cx, bottomY, opts = {}) {
         else if (coolSum > 0.16) rampU32 = RAMP_U32_COOL;
         else rampU32 = RAMP_U32_NEUTRAL;
 
-        u32[dstRow + x] = rampU32[idx * 5 + level];
+        const shaded = rampU32[idx * 5 + level];
+        u32[dstRow + x] = shaded;
+        if (x + 1 < bw) u32[dstRow + x + 1] = shaded;
+        if (y + 1 < bh) { u32[dstRow + bw + x] = shaded; if (x + 1 < bw) u32[dstRow + bw + x + 1] = shaded; }
       }
     }
   }

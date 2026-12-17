@@ -563,10 +563,12 @@ function makePfxLayer(w, h) {
 function blitPfxLayer(L, sx, sy, flip, cut = PFX_ALPHA_CUT) {
   const d = L.img.data;
   composite(L.frame, d, null);
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < cut) { d[i + 3] = 0; continue; }
-    const v = pfxNearestPal(d[i], d[i + 1], d[i + 2]);
-    d[i] = (v >> 16) & 255; d[i + 1] = (v >> 8) & 255; d[i + 2] = v & 255; d[i + 3] = 255;
+  const u32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
+  for (let i = 0; i < u32.length; i++) {
+    const px = u32[i];
+    if ((px >>> 24) < cut) { u32[i] = 0; continue; }
+    const v = pfxNearestPal(px & 255, (px >> 8) & 255, (px >> 16) & 255);
+    u32[i] = 0xff000000 | ((v & 255) << 16) | (v & 0xff00) | ((v >> 16) & 255);
   }
   L.g.putImageData(L.img, 0, 0);
   ctx.imageSmoothingEnabled = false;

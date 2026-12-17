@@ -229,24 +229,19 @@ def build(boss: str) -> int:
 
     small = sheet.convert("RGBa").resize((COLS * CELL, ROWS * CELL), Image.Resampling.BOX).convert("RGBA")
     a = np.array(small)
+    # numpy 벡터화: 고유 색상만 PAL 매핑 후 룩업 (픽셀 이중 루프 제거)
+    rgb = a[..., :3].reshape(-1, 3)
+    alpha = a[..., 3].reshape(-1)
+    uniq, inverse = np.unique(rgb, axis=0, return_inverse=True)
+    lut = np.array([nearest_pal_rgb(tuple(int(v) for v in c), pal) for c in uniq], dtype=np.uint8)
     out = np.zeros_like(a)
-    cache = {}
-    used = set()
-    for y in range(a.shape[0]):
-        for x in range(a.shape[1]):
-            r, g, b, al = a[y, x]
-            if al < 140:
-                continue
-            k = (int(r), int(g), int(b))
-            m = cache.get(k)
-            if m is None:
-                m = cache[k] = nearest_pal_rgb(k, pal)
-            used.add(m)
-            out[y, x] = (*m, 255)
+    out[..., :3] = lut[inverse].reshape(a.shape[0], a.shape[1], 3)
+    out[..., 3] = np.where(alpha >= 140, 255, 0).reshape(a.shape[0], a.shape[1])
+    out[out[..., 3] == 0] = 0
+    used = {tuple(int(v) for v in c) for c in np.unique(out[out[..., 3] == 255][:, :3], axis=0)} if (out[..., 3] == 255).any() else set()
     pal_set = set(pal)
     assert set(np.unique(out[..., 3])) <= {0, 255}
-    for px in out[out[..., 3] == 255][:, :3]:
-        assert tuple(int(v) for v in px) in pal_set
+    assert used <= pal_set
     out_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(out, "RGBA").save(out_path)
     print("saved", out_path, out.shape, "colors", len(used))
