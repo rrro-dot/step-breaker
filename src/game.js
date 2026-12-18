@@ -38,7 +38,7 @@ import {
   isBossApproachFloor,
   pickPatternChunk,
   minionY,
-} from './balance.js';
+  HOP_CFG,} from './balance.js';
 import { SFX, ensureAudio, toggleMute } from './audio.js';
 import { Lighting, bakeSheetFrame, drawLitSprite } from './lighting.js';
 import { BulletImpactFX, LightningDashFX, ParryFX, PixelFX, drawBackground, drawBannerAndBorder, drawRaymanHero, drawStair, drawStairEnemies } from './pixelfx.js';
@@ -946,9 +946,19 @@ function advanceOneStep(stair, isFork) {
   }
 
   S.floor = stair.index;
+  // 호핑 연출: 로직은 즉시 확정, 시각만 초단기 포물선 (연타 시 현재 위치에서 즉시 캔슬)
+  const hopNow = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const prevHop = S.player.hop;
+  let fromX = prevX, fromY = prevY;
+  if (prevHop) {
+    const ht = Math.min(1, (hopNow - prevHop.start) / HOP_CFG.durationMs);
+    fromX = prevHop.fromX + (prevHop.toX - prevHop.fromX) * ht;
+    fromY = prevHop.fromY + (prevHop.toY - prevHop.fromY) * ht - Math.sin(Math.PI * ht) * HOP_CFG.arcH;
+  }
+  S.player.hop = { fromX, fromY, toX: stair.x, toY: stair.y, start: hopNow };
   S.player.x = stair.x; S.player.y = stair.y;
   S.player.stepParity = 1 - S.player.stepParity;
-  S.player.animState = 'JUMP'; S.player.animTimer = 6;
+  S.player.animState = 'JUMP'; S.player.animTimer = 4;
 
   if (stair.type === 'cracked' && !stair.collapsed && S.feverTimer <= 0) {
     stair.crackedSounded = true;
@@ -2494,6 +2504,20 @@ function renderInterpolated(a) {
   const p = S.player, c = S.cam;
   const px = p.x, py = p.y, cx = c.x, cy = c.y;
   p.x = lerpOrSnap(interp.px, px, a); p.y = lerpOrSnap(interp.py, py, a);
+  // 호핑 시각 보간 (정수 픽셀 정렬, 그림자는 hopArc만큼 아래=계단 바닥 고정)
+  p.hopArc = 0;
+  if (p.hop) {
+    const hopNow = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const ht = (hopNow - p.hop.start) / HOP_CFG.durationMs;
+    if (ht >= 1) { p.hop = null; }
+    else {
+      const arc = Math.sin(Math.PI * ht) * HOP_CFG.arcH;
+      p.x = Math.round(p.hop.fromX + (p.hop.toX - p.hop.fromX) * ht);
+      p.y = Math.round(p.hop.fromY + (p.hop.toY - p.hop.fromY) * ht - arc);
+      p.hopArc = Math.round(arc);
+      if (ht >= HOP_CFG.poseUntil && p.animState === 'JUMP') p.animState = 'IDLE';
+    }
+  }
   c.x = lerpOrSnap(interp.cx, cx, a); c.y = lerpOrSnap(interp.cy, cy, a);
   const saved = [];
   forEachInterpObject((o) => {
