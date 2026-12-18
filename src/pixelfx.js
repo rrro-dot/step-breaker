@@ -1462,7 +1462,7 @@ function drawRaymanHero(sx, sy, scale = 1) {
   const shRows = [0.62, 0.92, 1, 0.72]; // 행별 폭 비율 (양끝 둥글게)
   shRows.forEach((ratio, r) => {
     const w = Math.round(shW * ratio);
-    const x0 = cx - Math.round(w / 2), y = cy + r;
+    const x0 = cx - Math.round(w / 2), y = cy + r + (S.player.hopArc || 0); // 그림자는 계단 바닥 고정
     rect(x0, y, w, 1, r === 1 || r === 2 ? PAL.void : PAL.bgDark);
     // 가장자리 디더링: 양끝 3px 체크무늬로 반투명 없이 번짐 표현
     for (let i = 0; i < 3; i++) {

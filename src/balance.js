@@ -246,6 +246,12 @@ const HAPTIC_CFG = {
 };
 
 // PC(점프킹 스타일 480×360 4:3) + 모바일(바형 스마트폰 360×Adaptive H) 자동 전환 뷰포트 설정
+const HOP_CFG = {
+  durationMs: 65,   // 호핑 시각 보간 시간 (로직은 즉시 확정, 연타 시 즉시 캔슬)
+  arcH: 8,          // 포물선 정점 높이 px
+  poseUntil: 0.85,  // 이 진행률까지 hero_jump 포즈
+};
+
 const VIEWPORT_CFG = {
   pcWidth: 480,
   pcHeight: 360,
@@ -298,6 +304,7 @@ export {
   STAIR_W,
   STEP_X,
   STEP_Y,
+  HOP_CFG,
   VIEWPORT_CFG,
   balance,
   getBossLoopForFloor,
