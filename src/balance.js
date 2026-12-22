@@ -9,7 +9,9 @@ const MINION_SCALE = 1.5;
 function minionY(baseOff) { return Math.round(baseOff * MINION_SCALE); }
 const FIXED_DT = 1 / 60;
 const CRUMBLE_LIMIT = 0.8;
-const CRACKED_STAIR_MIN_FLOOR = 30;
+const CRACKED_STAIR_MIN_FLOOR = 100;
+const ENEMY_1HIT_MIN_FLOOR = 150; // 1타 적(슬라임) 출연 시작 (이전은 보물상자만)
+const ENEMY_2HIT_MIN_FLOOR = 250; // 2타 적(도깨비) 출연 시작
 const CRACKED_STAIR_CHANCE = 0.16;
 const CRACKED_STAIR_DURATION = 0.55;
 const FEVER_DURATION = 4.5;
@@ -282,6 +284,8 @@ export {
   CRACKED_STAIR_CHANCE,
   CRACKED_STAIR_DURATION,
   CRACKED_STAIR_MIN_FLOOR,
+  ENEMY_1HIT_MIN_FLOOR,
+  ENEMY_2HIT_MIN_FLOOR,
   CRUMBLE_LIMIT,
   DYING_CFG,
   FEVER_DURATION,

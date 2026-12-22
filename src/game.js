@@ -7,6 +7,8 @@ import {
   CRACKED_STAIR_CHANCE,
   CRACKED_STAIR_DURATION,
   CRACKED_STAIR_MIN_FLOOR,
+  ENEMY_1HIT_MIN_FLOOR,
+  ENEMY_2HIT_MIN_FLOOR,
   CRUMBLE_LIMIT,
   DYING_CFG,
   FEVER_DURATION,
@@ -504,25 +506,23 @@ function createStair(idx) {
   }
 
   let enemy = null;
-  if (idx === 4) enemy = makeEnemy('crate', 1);
-  else if (idx === 7) enemy = makeEnemy('slime', 1);
-  else if (idx === 11) enemy = makeEnemy('goblin', 2);
+  if (idx === 4 || idx === 7 || idx === 11) enemy = makeEnemy('crate', 1); // 초반은 보물상자만
   else if (chunkForceEnemy) {
     // 몬스터 러시: 3~5계단 연속 적 배치 (초반 1-Hit 위주, 고층은 2-Hit 혼합)
-    const heavyP = idx < PATTERN_CHUNK_CFG.highFloorHeavyThreshold
-      ? (idx >= 14 ? 0.12 : 0)
-      : Math.min(0.55, 0.30 + (idx - PATTERN_CHUNK_CFG.highFloorHeavyThreshold) * 0.0035);
+    const heavyP = idx < ENEMY_2HIT_MIN_FLOOR ? 0
+      : Math.min(0.55, 0.30 + (idx - ENEMY_2HIT_MIN_FLOOR) * 0.0035);
     if (Math.random() < heavyP) enemy = makeEnemy('goblin', 2);
-    else enemy = makeEnemy(Math.random() < 0.5 ? 'slime' : 'crate', 1);
+    else if (idx >= ENEMY_1HIT_MIN_FLOOR) enemy = makeEnemy(Math.random() < 0.5 ? 'slime' : 'crate', 1);
+    else enemy = makeEnemy('crate', 1);
   } else if (idx >= 14 && type === 'normal' && prev.type !== 'fork' && !prev.enemy) {
     const er = Math.random();
-    if (er < 0.09) enemy = makeEnemy('goblin', 2);
-    else if (er < 0.18) enemy = makeEnemy('slime', 1);
+    if (er < 0.09 && idx >= ENEMY_2HIT_MIN_FLOOR) enemy = makeEnemy('goblin', 2);
+    else if (er < 0.18 && idx >= ENEMY_1HIT_MIN_FLOOR) enemy = makeEnemy('slime', 1);
     else if (er < 0.25) enemy = makeEnemy('crate', 1);
   }
 
   const isBossWarnFloor = (idx % BOSS_INTERVAL) === (BOSS_INTERVAL - BOSS_APPROACH_STEPS);
-  // 금 간 계단 (30F+ 일반 계단, 적·보스 예고 구간·직전 2연속 금 간 계단 제외)
+  // 금 간 계단 (100F+ 일반 계단, 적·보스 예고 구간·직전 2연속 금 간 계단 제외)
   const prev2 = idx >= 2 ? S.stairs[idx - 2] : null;
   const twoConsecCracked = prev.type === 'cracked' && prev2 && prev2.type === 'cracked';
   if (
